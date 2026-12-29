@@ -21,8 +21,8 @@ export default function OfflinePage() {
         No connection right now
       </h1>
       <p className="text-sm leading-relaxed text-muted">
-        {BRAND_NAME} needs the network to load fresh quotes and threads. We&apos;ll
-        reconnect automatically — try again in a moment.
+        {BRAND_NAME} needs the internet to load your gists. Check your connection and
+        try again.
       </p>
       <a
         href="/"

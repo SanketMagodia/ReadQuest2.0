@@ -156,14 +156,40 @@ export function packBlocksIntoPages(
   const pages: MdBlock[][] = [[]];
   let pageStart = 0;
 
+  const topOf = (i: number) => children[i].getBoundingClientRect().top - base;
+
   for (let i = 0; i < children.length; i++) {
-    const top = children[i].getBoundingClientRect().top - base;
-    const bottom = top + children[i].offsetHeight;
-    if (bottom > pageStart + pageHeight && pages[pages.length - 1].length > 0) {
-      pages.push([]);
-      pageStart = top;
+    const bottom = topOf(i) + children[i].offsetHeight;
+    const page = pages[pages.length - 1];
+    if (bottom > pageStart + pageHeight && page.length > 0) {
+      // A heading left alone at the foot of a page reads as missing text, so
+      // it moves over with what it introduces, as long as both fit there.
+      let first = i;
+      while (page.length > i - first + 1 && blocks[first - 1].type === "heading") first--;
+      if (bottom - topOf(first) > pageHeight) first = i;
+      page.length -= i - first;
+      pages.push(blocks.slice(first, i));
+      pageStart = topOf(first);
     }
     pages[pages.length - 1].push(blocks[i]);
+  }
+
+  // A last page holding a stray line looks broken. Bring the end of the page
+  // before along with it, down to its heading if it has just started a section.
+  const last = pages[pages.length - 1];
+  const prev = pages[pages.length - 2];
+  if (prev) {
+    const end = topOf(children.length - 1) + children[children.length - 1].offsetHeight;
+    const lastStart = children.length - last.length;
+    const prevStart = lastStart - prev.length;
+    if (end - topOf(lastStart) < pageHeight * 0.2) {
+      let from = lastStart;
+      while (from - 1 > prevStart && end - topOf(from) < pageHeight * 0.35) from--;
+      while (from - 1 > prevStart && blocks[from - 1].type === "heading") from--;
+      if (end - topOf(from) <= pageHeight) {
+        last.unshift(...prev.splice(from - prevStart));
+      }
+    }
   }
   return pages;
 }

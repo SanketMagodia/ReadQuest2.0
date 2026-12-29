@@ -4,6 +4,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useSession } from "next-auth/react";
 import {
+  ArrowDown,
+  ArrowLeftRight,
+  Bookmark,
   BookOpen,
   Coffee,
   Compass,
@@ -12,7 +15,6 @@ import {
   Quote,
   Shield,
   Sparkles,
-  Sprout,
   UserRound,
   Users,
 } from "lucide-react";
@@ -21,6 +23,7 @@ import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 import { JoinReadquestRailPitch } from "@/components/auth/UnlockFeatures";
 import { AnnouncementRailStrip } from "@/components/announcements/AnnouncementStrips";
 import { BRAND_SHORT } from "@/lib/brand";
+import { openKeepLine } from "@/lib/keep-line";
 
 // ──────────────────────────────────────────────────────────────────────────────
 // Tile primitives
@@ -163,7 +166,7 @@ function BrandTile({ authenticated }: { authenticated: boolean }) {
   );
 }
 
-function TodaysPromptTile({ username }: { username?: string }) {
+function TodaysPromptTile({ signedIn }: { signedIn: boolean }) {
   return (
     <TileShell>
       <Eyebrow label="Today's prompt" tone="warm" icon={Coffee} />
@@ -173,10 +176,15 @@ function TodaysPromptTile({ username }: { username?: string }) {
       <p className="mt-1 text-[12px] text-muted">
         Answer it in your memories — nobody else sees them.
       </p>
-      {username ? (
-        <TileCTA href={`/profile/${username}#memories`} variant="warm">
+      {signedIn ? (
+        <button
+          type="button"
+          onClick={openKeepLine}
+          className="mt-4 block w-full rounded-full px-4 py-2 text-center text-sm font-semibold text-white shadow-[var(--shadow-pop)] transition hover:brightness-110"
+          style={{ background: "var(--gradient-warm)" }}
+        >
           Keep a line
-        </TileCTA>
+        </button>
       ) : null}
     </TileShell>
   );
@@ -194,7 +202,7 @@ function GeneralTipTile() {
   );
 }
 
-function MemoriesTile({ username }: { username?: string }) {
+function MemoriesTile({ signedIn }: { signedIn: boolean }) {
   return (
     <TileShell>
       <Eyebrow label="Memories" tone="rose" icon={Quote} />
@@ -202,8 +210,8 @@ function MemoriesTile({ username }: { username?: string }) {
         Highlight any passage while you read the gist and keep it. Your
         memories are private — only you ever see them.
       </p>
-      {username ? (
-        <TileCTA href={`/profile/${username}#memories`} variant="outline">
+      {signedIn ? (
+        <TileCTA href="/memories" variant="outline">
           Open your memories
         </TileCTA>
       ) : null}
@@ -211,16 +219,87 @@ function MemoriesTile({ username }: { username?: string }) {
   );
 }
 
-function ReelHowToTile() {
+const gistTips = [
+  { icon: ArrowLeftRight, title: "Turn the page", how: "Press the left or right arrow key." },
+  { icon: ArrowDown, title: "Next gist", how: "Scroll down, or press the down arrow." },
+  { icon: Quote, title: "Save a line", how: "Select it and click “Keep this line”. Only you can see it." },
+  { icon: Bookmark, title: "Get better picks", how: "Follow books or add them to your shelf." },
+];
+
+/** Every one of these works without signing in. */
+const guestTips = [
+  {
+    icon: BookOpen,
+    title: "Read a full gist",
+    how: "Start with one on Italian cooking.",
+    href: "/book/6a1692201a7ebe6ca701df2b/summary",
+  },
+  {
+    icon: Compass,
+    title: "Find a book",
+    how: "Search, or see the bestsellers.",
+    href: "/explore",
+  },
+  {
+    icon: Lightbulb,
+    title: "See how it works",
+    how: "And how gists are made.",
+    href: "/about",
+  },
+];
+
+type Tip = {
+  icon: ComponentType<{ size?: number }>;
+  title: string;
+  how: string;
+  /** Makes the whole tip a link. */
+  href?: string;
+};
+
+function TipsTile({ title, tips }: { title: string; tips: Tip[] }) {
   return (
-    <TileShell variant="dashed">
-      <Eyebrow label="Gists" tone="brand" icon={Sprout} />
-      <p className="mt-2 text-[13px] leading-relaxed text-foreground/85">
-        Left or right turns the page. Up skips. Save a line as a memory —
-        only you see it. Follow and shelf books so the next gist is sharper.
-      </p>
+    <TileShell>
+      <h2 className="text-[15px] font-bold leading-snug">{title}</h2>
+      <ul className="mt-4 space-y-4">
+        {tips.map(({ icon: Icon, title: name, how, href }) => {
+          const body = (
+            <>
+              <span
+                aria-hidden
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-pill text-foreground/80"
+              >
+                <Icon size={15} />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-[14px] font-semibold leading-snug underline-offset-4 group-hover:underline">
+                  {name}
+                </span>
+                <span className="mt-0.5 block text-[13px] leading-snug text-muted">{how}</span>
+              </span>
+            </>
+          );
+          return (
+            <li key={name}>
+              {href ? (
+                <Link
+                  href={href}
+                  className="group flex gap-3 rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                >
+                  {body}
+                </Link>
+              ) : (
+                <div className="flex gap-3">{body}</div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
     </TileShell>
   );
+}
+
+function ReelHowToTile() {
+  return <TipsTile title="How Gists works" tips={gistTips} />;
 }
 
 function SummaryNextTile() {
@@ -228,12 +307,11 @@ function SummaryNextTile() {
     <TileShell>
       <Eyebrow label="Keep going" tone="warm" icon={BookOpen} />
       <p className="mt-2 text-[13px] leading-relaxed text-foreground/85">
-        The next gist is a book close to this one. Swipe up and that shelf
+        The next gist is a book close to this one. Scroll down and that shelf
         keeps going.
       </p>
       <ul className="mt-3 space-y-1.5 text-[12px] leading-relaxed text-muted">
         <li>· Share sends the page, the title, and an invite.</li>
-        <li>· Highlight a line to keep it. Only you see it.</li>
         <li>· The title opens that book&apos;s page.</li>
       </ul>
     </TileShell>
@@ -330,13 +408,13 @@ function FriendsHowToTile() {
     <TileShell>
       <Eyebrow label="Friends" tone="brand" icon={Users} />
       <p className="mt-2 text-[13px] leading-relaxed text-foreground/85">
-        Search a username, send a request, and see what they&apos;re reading
-        right now.
+        Find a reader, send a request, then message them or bring a few friends
+        into a group.
       </p>
       <ul className="mt-3 space-y-1.5 text-[12px] leading-relaxed text-muted">
         <li>· Requests show up here and in your notifications.</li>
         <li>· Shelves are shared; memories never are.</li>
-        <li>· Remove anyone from the list anytime.</li>
+        <li>· Anyone in a group can add their own friends.</li>
       </ul>
     </TileShell>
   );
@@ -348,11 +426,10 @@ function FriendsHowToTile() {
 
 function tilesFor(
   pathname: string,
-  authenticated: boolean,
-  username?: string
+  authenticated: boolean
 ): ReactNode[] {
   // 1) Routes that should not render a right rail at all.
-  if (pathname.startsWith("/login") || pathname.startsWith("/register"))
+  if (["/login", "/register", "/about", "/guidelines", "/privacy"].includes(pathname))
     return [];
 
   // A book's gist reel: the same reading tips as home, plus what the scroll does.
@@ -379,15 +456,19 @@ function tilesFor(
   if (/^\/book\/[^/]+\/?$/.test(pathname)) {
     return [
       <BookRoomTile key="book" />,
-      <MemoriesTile key="memories" username={username} />,
+      <MemoriesTile key="memories" signedIn={authenticated} />,
     ];
   }
 
   if (pathname.startsWith("/profile/")) {
     return [
       <ProfileTipTile key="profile" ownProfile />,
-      <TodaysPromptTile key="prompt" username={username} />,
+      <TodaysPromptTile key="prompt" signedIn={authenticated} />,
     ];
+  }
+
+  if (pathname === "/memories") {
+    return [<TodaysPromptTile key="prompt" signedIn={authenticated} />];
   }
 
   if (pathname.startsWith("/friends")) {
@@ -414,15 +495,22 @@ function tilesFor(
 
 export function RightRail() {
   const pathname = usePathname() ?? "/";
-  const { data: session, status } = useSession();
+  const { status } = useSession();
   const authenticated = status === "authenticated";
 
-  const tiles = tilesFor(pathname, authenticated, session?.user?.username);
+  // Home's tips depend on who is reading, so wait rather than show the wrong set.
+  if (pathname === "/" && status === "loading") return null;
+
+  // Signed out, home is a welcome page with no gist to give tips about.
+  const tiles =
+    pathname === "/" && status === "unauthenticated"
+      ? [<TipsTile key="guest" title="Have a look around" tips={guestTips} />]
+      : tilesFor(pathname, authenticated);
   if (!tiles.length) return null;
 
   return (
     <aside
-      className="sticky top-0 z-10 hidden max-h-[100dvh] min-h-0 w-[220px] shrink-0 flex-col gap-3 overflow-y-auto overscroll-contain py-4 layout-wide:flex xl:w-[240px]"
+      className="sticky top-0 z-10 col-start-3 row-start-1 hidden max-h-[100dvh] min-h-0 min-w-0 flex-col gap-3 self-start overflow-y-auto overscroll-contain py-4 pr-3 layout-wide:flex"
       aria-label="Sidebar"
     >
       <AnnouncementRailStrip />

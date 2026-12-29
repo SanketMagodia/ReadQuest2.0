@@ -12,7 +12,7 @@ import { Moon, Sun, VeiledSun } from "@/components/mood/scenery";
  * mood gets a small scene — sky wash, a light source, a distant ridge and the
  * landmark that names the mood (the cafe, the cabin, the palm) — held at low
  * opacity and masked away at every edge so it never resolves into a banner.
- * The landmark sits on the right, where the 3D book goes when no mood is set.
+ * The landmark sits on the right, clear of the heading.
  *
  * Shapes deliberately echo the Top Shelf scenery on the profile page so both
  * surfaces read as the same world.

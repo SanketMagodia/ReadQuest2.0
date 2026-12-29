@@ -1,26 +1,31 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useSearchParams } from "next/navigation";
 import {
   BookOpen,
-  Check,
-  Clock,
   Loader2,
   MessageCircle,
+  MoreHorizontal,
+  Plus,
   Search,
   UserMinus,
   UserPlus,
-  Users,
+  UserRound,
+  UsersRound,
   X,
 } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { ChatAvatar } from "@/components/dm/ChatAvatar";
 import { useDm } from "@/components/dm/DmProvider";
+import { previewOf } from "@/components/dm/MessagesBubble";
+import { ago } from "@/lib/ago";
 import { trackFriendAction } from "@/lib/analytics-events";
-import { ShelfLoadingStage } from "@/components/ui/ShelfLoadingStage";
 import { readCache, writeCache } from "@/lib/client-cache";
+import type { InboxRow } from "@/lib/dm";
+import type { RelationshipStatus } from "@/lib/friends";
+import { cn } from "@/lib/utils";
 
 type UserLite = {
   id: string;
@@ -34,861 +39,646 @@ type Friend = {
   friendshipId: string;
   user: UserLite;
   since: string;
-  /** The last book they put on a shelf — our stand-in for "reading now". */
+  /** The last book they put on a shelf. */
   reading: {
     status: "want" | "read";
     at: string;
-    book: {
-      id: string;
-      slug: string;
-      title: string;
-      authors: string;
-      thumbnail?: string;
-    };
+    book: { id: string; slug: string; title: string; authors: string; thumbnail?: string };
   } | null;
 };
 
-type FriendRequest = {
-  id: string;
-  createdAt: string;
-  user: UserLite;
-};
+type FriendRequest = { id: string; createdAt: string; user: UserLite };
+type RequestLists = { incoming: FriendRequest[]; outgoing: FriendRequest[] };
+type Reader = UserLite & { relationship: RelationshipStatus };
 
-type RequestLists = {
-  incoming: FriendRequest[];
-  outgoing: FriendRequest[];
-};
+const BRAND = { background: "var(--gradient-brand)" };
+const CARD = "rounded-2xl border border-border bg-card";
+const SOLID =
+  "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-semibold text-white transition active:scale-[0.98] disabled:opacity-60";
+const QUIET =
+  "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-pill px-4 py-2 text-[13px] font-semibold transition hover:bg-hover disabled:opacity-60";
 
-type RelationshipStatus =
-  | "self"
-  | "none"
-  | "incoming_request"
-  | "outgoing_request"
-  | "friends";
-
-type SearchResult = UserLite & { relationship: RelationshipStatus };
-
-type Tab = "friends" | "requests" | "find";
-
-function timeAgo(iso: string): string {
-  const then = new Date(iso).getTime();
-  const seconds = Math.max(1, Math.round((Date.now() - then) / 1000));
-  if (seconds < 60) return `${seconds}s ago`;
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.round(hours / 24);
-  if (days < 7) return `${days}d ago`;
-  return new Date(iso).toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
+async function getJson<T>(url: string): Promise<T | null> {
+  try {
+    const res = await fetch(url, { cache: "no-store" });
+    return res.ok ? ((await res.json()) as T) : null;
+  } catch {
+    return null;
+  }
 }
 
-function Avatar({
-  user,
-  size = 44,
-}: {
-  user: UserLite | null | undefined;
-  size?: number;
-}) {
-  const initials =
-    (user?.name || user?.username || "·")
-      .split(/\s+/)
-      .map((w) => w[0])
-      .join("")
-      .slice(0, 2)
-      .toUpperCase();
-  const sideClass =
-    size >= 56 ? "h-14 w-14" : size >= 44 ? "h-11 w-11" : "h-9 w-9";
-  if (user?.image) {
-    return (
-      <Image
-        src={user.image}
-        alt=""
-        width={size}
-        height={size}
-        className={cn(
-          "shrink-0 rounded-full border border-border object-cover",
-          sideClass
-        )}
-      />
-    );
+/** Sends a change; hands back the reply, or the error to show. */
+async function send<T>(url: string, method: string, body?: unknown) {
+  try {
+    const res = await fetch(url, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+    if (res.ok) return { data, error: null };
+    return { data: null, error: data.error ?? "That didn't work. Try again." };
+  } catch {
+    return { data: null, error: "You seem to be offline. Try again." };
   }
-  return (
-    <div
-      aria-hidden
-      className={cn(
-        "flex shrink-0 items-center justify-center rounded-full text-sm font-bold text-white",
-        sideClass
-      )}
-      style={{ background: "var(--gradient-brand)" }}
-    >
-      {initials}
-    </div>
-  );
 }
 
 export function FriendsClient() {
-  const searchParams = useSearchParams();
-  const { openWithUser } = useDm();
-  const initialTab = ((): Tab => {
-    const t = searchParams?.get("tab");
-    if (t === "requests" || t === "find") return t;
-    return "friends";
-  })();
-  const [tab, setTab] = useState<Tab>(initialTab);
+  const params = useSearchParams();
+  const { openWithUser, openConversation, openNewGroup, inboxRev } = useDm();
+  const searchRef = useRef<HTMLInputElement | null>(null);
+  const requestsRef = useRef<HTMLElement | null>(null);
 
   // Lists this visit already loaded show at once and are refreshed quietly.
-  const [cachedFriends] = useState(() => readCache<Friend[]>("friends:list"));
-  const [cachedRequests] = useState(() =>
-    readCache<RequestLists>("friends:requests")
+  const [friends, setFriends] = useState(() => readCache<Friend[]>("friends:list") ?? null);
+  const [requests, setRequests] = useState(
+    () => readCache<RequestLists>("friends:requests") ?? null
   );
-  const [friends, setFriends] = useState<Friend[]>(cachedFriends ?? []);
-  const [friendsLoading, setFriendsLoading] = useState(!cachedFriends);
-  const [friendsError, setFriendsError] = useState<string | null>(null);
-
-  const [incoming, setIncoming] = useState<FriendRequest[]>(
-    cachedRequests?.incoming ?? []
-  );
-  const [outgoing, setOutgoing] = useState<FriendRequest[]>(
-    cachedRequests?.outgoing ?? []
-  );
-  const [requestsLoading, setRequestsLoading] = useState(!cachedRequests);
-  const [requestsError, setRequestsError] = useState<string | null>(null);
-
-  const loadFriends = useCallback(async () => {
-    if (!readCache("friends:list")) setFriendsLoading(true);
-    setFriendsError(null);
-    try {
-      const res = await fetch("/api/friends", { cache: "no-store" });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as { friends: Friend[] };
-      writeCache("friends:list", data.friends);
-      setFriends(data.friends);
-    } catch (e) {
-      setFriendsError(e instanceof Error ? e.message : "Failed to load");
-    } finally {
-      setFriendsLoading(false);
-    }
-  }, []);
-
-  const loadRequests = useCallback(async () => {
-    if (!readCache("friends:requests")) setRequestsLoading(true);
-    setRequestsError(null);
-    try {
-      const res = await fetch("/api/friends/requests", { cache: "no-store" });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as RequestLists;
-      writeCache("friends:requests", data);
-      setIncoming(data.incoming);
-      setOutgoing(data.outgoing);
-    } catch (e) {
-      setRequestsError(e instanceof Error ? e.message : "Failed to load");
-    } finally {
-      setRequestsLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadFriends();
-    void loadRequests();
-  }, [loadFriends, loadRequests]);
-
-  useEffect(() => {
-    const dm = searchParams?.get("dm")?.trim().toLowerCase();
-    if (dm) openWithUser(dm);
-  }, [searchParams, openWithUser]);
-
-  const tabs: { id: Tab; label: string; icon: typeof Users; count?: number }[] =
-    [
-      { id: "friends", label: "Friends", icon: Users, count: friends.length },
-      {
-        id: "requests",
-        label: "Requests",
-        icon: Clock,
-        count: incoming.length,
-      },
-      { id: "find", label: "Find people", icon: Search },
-    ];
-
-  return (
-    <div className="space-y-5">
-      <div
-        role="tablist"
-        aria-label="Friends sections"
-        className="inline-flex w-full overflow-hidden rounded-2xl border border-border bg-card p-1 shadow-[var(--shadow-soft)]"
-      >
-        {tabs.map((t) => {
-          const Icon = t.icon;
-          const active = tab === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => setTab(t.id)}
-              className={cn(
-                "relative inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-[12px] font-semibold uppercase tracking-wide transition sm:text-[13px]",
-                active
-                  ? "text-white shadow-[var(--shadow-pop)]"
-                  : "text-muted hover:text-foreground"
-              )}
-              style={active ? { background: "var(--gradient-brand)" } : undefined}
-            >
-              <Icon size={14} aria-hidden />
-              <span>{t.label}</span>
-              {typeof t.count === "number" && t.count > 0 ? (
-                <span
-                  className={cn(
-                    "ml-1 inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full px-1.5 text-[10px] font-bold tabular-nums",
-                    active
-                      ? "bg-white/20 text-white"
-                      : "bg-pill text-foreground/80"
-                  )}
-                >
-                  {t.count > 99 ? "99+" : t.count}
-                </span>
-              ) : null}
-            </button>
-          );
-        })}
-      </div>
-
-      {tab === "friends" ? (
-        <FriendsList
-          friends={friends}
-          loading={friendsLoading}
-          error={friendsError}
-          onChange={() => {
-            void loadFriends();
-            void loadRequests();
-          }}
-          onSwitchTab={setTab}
-        />
-      ) : null}
-
-      {tab === "requests" ? (
-        <RequestsPanel
-          incoming={incoming}
-          outgoing={outgoing}
-          loading={requestsLoading}
-          error={requestsError}
-          onChange={() => {
-            void loadRequests();
-            void loadFriends();
-          }}
-        />
-      ) : null}
-
-      {tab === "find" ? (
-        <FindPeople
-          onSent={() => {
-            void loadRequests();
-          }}
-        />
-      ) : null}
-    </div>
-  );
-}
-
-// ───────────────────────── Friends list ─────────────────────────
-
-function FriendsList({
-  friends,
-  loading,
-  error,
-  onChange,
-  onSwitchTab,
-}: {
-  friends: Friend[];
-  loading: boolean;
-  error: string | null;
-  onChange: () => void;
-  onSwitchTab: (t: Tab) => void;
-}) {
-  const { openWithUser } = useDm();
-  const [removing, setRemoving] = useState<string | null>(null);
-
-  async function unfriend(username: string) {
-    if (!confirm(`Remove @${username} from your friends?`)) return;
-    setRemoving(username);
-    try {
-      const res = await fetch(`/api/friends/${encodeURIComponent(username)}`, {
-        method: "DELETE",
-      });
-      if (res.ok) {
-        trackFriendAction("remove");
-        onChange();
-      }
-    } finally {
-      setRemoving(null);
-    }
-  }
-
-  if (loading) {
-    return (
-      <ShelfLoadingStage
-        className="min-h-[28rem] rounded-3xl"
-        lines={[
-          "Finding the readers you know",
-          "Seeing what they're in the middle of",
-          "The circle is gathering",
-        ]}
-        hint="Loading friends…"
-      />
-    );
-  }
-  if (error) {
-    return <ErrorBox message={error} />;
-  }
-  if (!friends.length) {
-    return (
-      <EmptyState
-        icon={<Users size={20} aria-hidden />}
-        title="No friends yet"
-        hint="Add friends to start chatting — search for a reader by username."
-        cta={{
-          label: "Find people",
-          onClick: () => onSwitchTab("find"),
-        }}
-      />
-    );
-  }
-
-  return (
-    <ul className="overflow-hidden rounded-2xl border border-border bg-card divide-y divide-border/70">
-      {friends.map((f) => (
-        <li key={f.friendshipId} className="px-4 py-4">
-          <div className="flex items-start gap-3">
-            <Link
-              href={`/profile/${f.user.username}`}
-              aria-label={`Open ${f.user.username}'s profile`}
-            >
-              <Avatar user={f.user} size={48} />
-            </Link>
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                <Link
-                  href={`/profile/${f.user.username}`}
-                  className="font-semibold leading-tight hover:underline"
-                >
-                  {f.user.name}
-                </Link>
-                <span className="truncate text-[12px] text-muted">
-                  @{f.user.username}
-                </span>
-              </div>
-
-              {f.reading ? (
-                <Link
-                  href={`/book/${f.reading.book.slug || f.reading.book.id}`}
-                  className="mt-2 block rounded-2xl border border-border/70 bg-pill px-3 py-2.5 transition hover:border-sky-400/50"
-                >
-                  <p className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted">
-                    <BookOpen size={11} aria-hidden />
-                    {f.reading.status === "read" ? "Just finished" : "Reading now"}
-                  </p>
-                  <p className="mt-1 truncate text-sm font-semibold text-foreground">
-                    {f.reading.book.title}
-                  </p>
-                  {f.reading.book.authors ? (
-                    <p className="truncate text-[11px] text-muted">
-                      {f.reading.book.authors.split(";")[0]}
-                    </p>
-                  ) : null}
-                  <p className="mt-1 text-[10px] text-muted">
-                    {timeAgo(f.reading.at)}
-                  </p>
-                </Link>
-              ) : (
-                <p className="mt-2 text-[12px] text-muted">
-                  Hasn&apos;t posted yet.
-                </p>
-              )}
-            </div>
-            <div className="flex shrink-0 flex-col gap-1.5 sm:flex-row">
-              <button
-                type="button"
-                onClick={() => openWithUser(f.user.username)}
-                className="inline-flex items-center justify-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold text-white shadow-[var(--shadow-pop)]"
-                style={{ background: "var(--gradient-brand)" }}
-              >
-                <MessageCircle size={12} aria-hidden />
-                <span className="hidden sm:inline">Message</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => void unfriend(f.user.username)}
-                disabled={removing === f.user.username}
-                aria-label={`Remove ${f.user.username}`}
-                className="inline-flex items-center justify-center gap-1 rounded-full border border-border bg-background px-2.5 py-1 text-[11px] font-semibold text-muted transition hover:bg-hover hover:text-foreground disabled:opacity-60"
-              >
-                {removing === f.user.username ? (
-                  <Loader2 size={12} className="animate-spin" aria-hidden />
-                ) : (
-                  <UserMinus size={12} aria-hidden />
-                )}
-                <span className="hidden sm:inline">Remove</span>
-              </button>
-            </div>
-          </div>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-// ───────────────────────── Requests panel ─────────────────────────
-
-function RequestsPanel({
-  incoming,
-  outgoing,
-  loading,
-  error,
-  onChange,
-}: {
-  incoming: FriendRequest[];
-  outgoing: FriendRequest[];
-  loading: boolean;
-  error: string | null;
-  onChange: () => void;
-}) {
+  const [groups, setGroups] = useState<InboxRow[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
-  async function act(id: string, action: "accept" | "decline" | "cancel") {
-    setBusy(id + ":" + action);
-    try {
-      const res = await fetch(`/api/friends/requests/${id}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action }),
-      });
-      if (res.ok) {
-        trackFriendAction(action);
-        onChange();
-      }
-    } finally {
-      setBusy(null);
+  const [text, setText] = useState("");
+  const [found, setFound] = useState<{ q: string; users: Reader[] } | null>(null);
+  const term = text.trim().toLowerCase().replace(/^@/, "");
+
+  const refresh = useCallback(async () => {
+    const [list, pending] = await Promise.all([
+      getJson<{ friends: Friend[] }>("/api/friends"),
+      getJson<RequestLists>("/api/friends/requests"),
+    ]);
+    setFailed(!list);
+    if (list) {
+      writeCache("friends:list", list.friends);
+      setFriends(list.friends);
     }
+    if (pending) {
+      writeCache("friends:requests", pending);
+      setRequests(pending);
+    }
+  }, []);
+
+  useEffect(() => {
+    void Promise.resolve().then(refresh);
+  }, [refresh]);
+
+  useEffect(() => {
+    void getJson<{ conversations: InboxRow[] }>("/api/conversations?groups=1").then((d) =>
+      setGroups((prev) => d?.conversations ?? prev ?? [])
+    );
+  }, [inboxRev]);
+
+  // Links from notifications and the chat bubble land on the right thing.
+  useEffect(() => {
+    const dm = params?.get("dm")?.trim().toLowerCase();
+    const chat = params?.get("chat")?.trim();
+    if (dm) openWithUser(dm);
+    else if (chat) openConversation(chat);
+    if (params?.get("tab") === "find") searchRef.current?.focus();
+  }, [params, openWithUser, openConversation]);
+
+  const wantsRequests = params?.get("tab") === "requests";
+  const hasRequests = Boolean(requests?.incoming.length);
+  useEffect(() => {
+    if (wantsRequests && hasRequests) requestsRef.current?.scrollIntoView({ block: "center" });
+  }, [wantsRequests, hasRequests]);
+
+  useEffect(() => {
+    if (term.length < 2) return;
+    let stale = false;
+    const timer = window.setTimeout(async () => {
+      const d = await getJson<{ users: Reader[] }>(
+        `/api/users/search?q=${encodeURIComponent(term)}`
+      );
+      if (!stale) setFound({ q: term, users: d?.users ?? [] });
+    }, 220);
+    return () => {
+      stale = true;
+      window.clearTimeout(timer);
+    };
+  }, [term]);
+
+  async function answer(id: string, action: "accept" | "decline" | "cancel") {
+    setBusy(id);
+    setError(null);
+    const result = await send(`/api/friends/requests/${id}`, "POST", { action });
+    if (result.error) setError(result.error);
+    else {
+      trackFriendAction(action);
+      await refresh();
+    }
+    setBusy(null);
   }
 
-  if (loading) {
-    return (
-      <ShelfLoadingStage
-        className="min-h-[28rem] rounded-3xl"
-        lines={[
-          "Checking who's waiting",
-          "Sorting the notes on the door",
-        ]}
-        hint="Loading requests…"
-      />
+  async function add(username: string) {
+    setBusy(username);
+    setError(null);
+    const result = await send<{ status: RelationshipStatus }>("/api/friends/requests", "POST", {
+      username,
+    });
+    setBusy(null);
+    if (!result.data) return setError(result.error);
+    const { status } = result.data;
+    trackFriendAction("request");
+    setFound((prev) =>
+      prev && {
+        ...prev,
+        users: prev.users.map((u) => (u.username === username ? { ...u, relationship: status } : u)),
+      }
     );
+    void refresh();
   }
-  if (error) {
-    return <ErrorBox message={error} />;
+
+  async function remove(username: string) {
+    setBusy(username);
+    setError(null);
+    const result = await send(`/api/friends/${encodeURIComponent(username)}`, "DELETE");
+    if (result.error) setError(result.error);
+    else {
+      trackFriendAction("remove");
+      await refresh();
+    }
+    setBusy(null);
   }
-  if (!incoming.length && !outgoing.length) {
-    return (
-      <EmptyState
-        icon={<Clock size={20} aria-hidden />}
-        title="No pending requests"
-        hint="When someone sends you a friend request, it'll appear here."
-      />
-    );
-  }
+
+  const has = (...words: (string | undefined)[]) =>
+    words.some((w) => w?.toLowerCase().includes(term));
+  // Whoever touched a shelf last comes first; the rest keep their order.
+  const shownFriends = (friends ?? [])
+    .filter((f) => has(f.user.name, f.user.username, f.reading?.book.title))
+    .sort((a, b) => (b.reading?.at ?? "").localeCompare(a.reading?.at ?? ""));
+  const shownGroups = (groups ?? []).filter((g) => has(g.title));
+  const friendIds = new Set(friends?.map((f) => f.user.id));
+  const readers = found?.q === term ? found.users.filter((u) => !friendIds.has(u.id)) : null;
+  const searching = term.length >= 2 && !readers;
+  const nothing =
+    term && !searching && !shownFriends.length && !shownGroups.length && !readers?.length;
 
   return (
-    <div className="space-y-5">
-      {incoming.length ? (
-        <section>
-          <h2 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-muted">
-            Incoming ({incoming.length})
-          </h2>
-          <ul className="overflow-hidden rounded-2xl border border-border bg-card divide-y divide-border/70">
-            {incoming.map((r) => (
-              <li
-                key={r.id}
-                className="flex items-center gap-3 px-4 py-3.5"
-              >
-                <Link
-                  href={`/profile/${r.user.username}`}
-                  aria-label={`Open ${r.user.username}'s profile`}
-                >
-                  <Avatar user={r.user} />
-                </Link>
-                <div className="min-w-0 flex-1">
-                  <Link
-                    href={`/profile/${r.user.username}`}
-                    className="block truncate font-semibold leading-tight hover:underline"
-                  >
-                    {r.user.name}
-                  </Link>
-                  <p className="truncate text-[12px] text-muted">
-                    @{r.user.username} · {timeAgo(r.createdAt)}
-                  </p>
-                </div>
-                <div className="flex shrink-0 gap-1.5">
+    <div className="@container">
+      <form
+        role="search"
+        onSubmit={(e) => e.preventDefault()}
+        className="rq-search group mt-5 flex items-center gap-3 pl-4 pr-2 sm:pl-5"
+      >
+        <Search
+          size={19}
+          aria-hidden
+          className="shrink-0 text-muted transition-colors group-focus-within:text-foreground"
+        />
+        <input
+          ref={searchRef}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          maxLength={60}
+          placeholder="Search friends or find new readers"
+          aria-label="Search friends or find new readers"
+          autoCapitalize="off"
+          autoCorrect="off"
+          autoComplete="off"
+          spellCheck={false}
+          enterKeyHint="search"
+          // 16px minimum: anything smaller makes iOS zoom in on focus.
+          className="min-w-0 flex-1 bg-transparent py-3.5 text-base outline-none placeholder:text-muted"
+        />
+        {text ? (
+          <button
+            type="button"
+            onClick={() => {
+              setText("");
+              searchRef.current?.focus();
+            }}
+            aria-label="Clear search"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted transition hover:bg-hover hover:text-foreground"
+          >
+            <X size={17} aria-hidden />
+          </button>
+        ) : null}
+      </form>
+
+      {error ? (
+        <p role="alert" className="mt-3 text-[13px] font-medium text-rose-600 dark:text-rose-300">
+          {error}
+        </p>
+      ) : null}
+
+      {!term && requests?.incoming.length ? (
+        <Section title="Friend requests" count={requests.incoming.length} innerRef={requestsRef}>
+          <ul className={cn(CARD, "divide-y divide-border/70")}>
+            {requests.incoming.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-3 p-4">
+                <Person user={r.user} note={`Asked ${when(r.createdAt)}`} />
+                <div className="flex w-full gap-2 @md:w-auto">
                   <button
                     type="button"
-                    onClick={() => void act(r.id, "accept")}
-                    disabled={busy === `${r.id}:accept`}
-                    className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[12px] font-semibold text-white shadow-[var(--shadow-pop)] transition active:translate-y-px disabled:opacity-60"
-                    style={{ background: "var(--gradient-brand)" }}
+                    onClick={() => void answer(r.id, "accept")}
+                    disabled={busy === r.id}
+                    className={cn(SOLID, "flex-1")}
+                    style={BRAND}
                   >
-                    {busy === `${r.id}:accept` ? (
-                      <Loader2 size={12} className="animate-spin" aria-hidden />
-                    ) : (
-                      <Check size={12} aria-hidden />
-                    )}
                     Accept
                   </button>
                   <button
                     type="button"
-                    onClick={() => void act(r.id, "decline")}
-                    disabled={busy === `${r.id}:decline`}
-                    aria-label="Decline"
-                    className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-3 py-1.5 text-[12px] font-semibold text-muted transition hover:bg-hover hover:text-foreground disabled:opacity-60"
+                    onClick={() => void answer(r.id, "decline")}
+                    disabled={busy === r.id}
+                    className={cn(QUIET, "flex-1")}
                   >
-                    {busy === `${r.id}:decline` ? (
-                      <Loader2 size={12} className="animate-spin" aria-hidden />
-                    ) : (
-                      <X size={12} aria-hidden />
-                    )}
                     Decline
                   </button>
                 </div>
               </li>
             ))}
           </ul>
-        </section>
+        </Section>
       ) : null}
 
-      {outgoing.length ? (
-        <section>
-          <h2 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-muted">
-            Sent ({outgoing.length})
-          </h2>
-          <ul className="overflow-hidden rounded-2xl border border-border bg-card divide-y divide-border/70">
-            {outgoing.map((r) => (
-              <li
-                key={r.id}
-                className="flex items-center gap-3 px-4 py-3.5"
-              >
-                <Link href={`/profile/${r.user.username}`}>
-                  <Avatar user={r.user} />
-                </Link>
-                <div className="min-w-0 flex-1">
-                  <Link
-                    href={`/profile/${r.user.username}`}
-                    className="block truncate font-semibold leading-tight hover:underline"
+      {(friends?.length || groups?.length) && (!term || shownGroups.length) ? (
+        <Section
+          title="Groups"
+          action={
+            term ? null : (
+              <button type="button" onClick={openNewGroup} className={QUIET}>
+                <Plus size={15} aria-hidden />
+                New group
+              </button>
+            )
+          }
+        >
+          {!groups ? (
+            <div className="skeleton-shimmer h-[76px] rounded-2xl" />
+          ) : shownGroups.length ? (
+            <ul className="grid gap-3 @lg:grid-cols-2">
+              {shownGroups.map((g) => (
+                <li key={g.id} className="min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => openConversation(g.id)}
+                    className={cn(
+                      CARD,
+                      "flex w-full items-center gap-3 p-3.5 text-left transition hover:shadow-[var(--shadow-soft)]"
+                    )}
                   >
-                    {r.user.name}
-                  </Link>
-                  <p className="truncate text-[12px] text-muted">
-                    @{r.user.username} · Sent {timeAgo(r.createdAt)}
-                  </p>
-                </div>
+                    <ChatAvatar people={g.people} isGroup size={48} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[15px] font-bold leading-tight">
+                        {g.title}
+                      </span>
+                      <span
+                        className={cn(
+                          "mt-0.5 block truncate text-[13px]",
+                          g.unread ? "font-semibold text-foreground" : "text-muted"
+                        )}
+                      >
+                        {previewOf(g)}
+                      </span>
+                      <span className="mt-0.5 block text-[12px] text-muted">
+                        {g.memberCount} {g.memberCount === 1 ? "person" : "people"}
+                        {g.lastMessageAt ? ` · ${ago(g.lastMessageAt)}` : ""}
+                      </span>
+                    </span>
+                    {g.unread ? (
+                      <span
+                        aria-label={`${g.unread} unread`}
+                        className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[var(--brand-1)] px-1.5 text-[11px] font-bold text-white"
+                      >
+                        {g.unread > 99 ? "99+" : g.unread}
+                      </span>
+                    ) : null}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <button
+              type="button"
+              onClick={openNewGroup}
+              className="flex w-full items-center gap-3.5 rounded-2xl border border-dashed border-border p-4 text-left transition hover:bg-hover"
+            >
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-pill text-muted">
+                <UsersRound size={20} aria-hidden />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-[14.5px] font-semibold">Start your first group</span>
+                <span className="block text-[13px] text-muted">
+                  Pick a few friends and talk books together.
+                </span>
+              </span>
+            </button>
+          )}
+        </Section>
+      ) : null}
+
+      {!friends && !failed ? (
+        <div aria-label="Loading friends" className="mt-8 grid gap-3 @lg:grid-cols-2">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="skeleton-shimmer h-32 rounded-2xl" />
+          ))}
+        </div>
+      ) : null}
+
+      {!friends && failed ? (
+        <div className="mt-8 rounded-3xl border border-dashed border-border p-10 text-center">
+          <p className="text-base font-semibold">Couldn&apos;t load your friends</p>
+          <button type="button" onClick={() => void refresh()} className={cn(QUIET, "mt-4")}>
+            Try again
+          </button>
+        </div>
+      ) : null}
+
+      {friends && !friends.length && !term ? (
+        <div className="mt-8 rounded-3xl border border-dashed border-border p-10 text-center">
+          <p className="text-base font-semibold">No friends here yet</p>
+          <p className="mt-1 text-sm text-muted">
+            Search a name or username above and send a request.
+          </p>
+          <button
+            type="button"
+            onClick={() => searchRef.current?.focus()}
+            className={cn(SOLID, "mt-5")}
+            style={BRAND}
+          >
+            Find readers
+          </button>
+        </div>
+      ) : null}
+
+      {shownFriends.length ? (
+        <Section title={term ? "Your friends" : "Friends"} count={shownFriends.length}>
+          <ul className="grid gap-3 @lg:grid-cols-2">
+            {shownFriends.map((f) => (
+              <FriendCard
+                key={f.friendshipId}
+                friend={f}
+                busy={busy === f.user.username}
+                onMessage={() => openWithUser(f.user.username)}
+                onRemove={() => void remove(f.user.username)}
+              />
+            ))}
+          </ul>
+        </Section>
+      ) : null}
+
+      {searching ? (
+        <p className="mt-8 flex items-center justify-center gap-2 text-[13px] text-muted">
+          <Loader2 size={15} aria-hidden className="animate-spin" />
+          Looking for readers…
+        </p>
+      ) : null}
+
+      {term && readers?.length ? (
+        <Section title="Readers you can add">
+          <ul className={cn(CARD, "divide-y divide-border/70")}>
+            {readers.map((u) => {
+              const asked = requests?.incoming.find((r) => r.user.id === u.id);
+              return (
+                <li key={u.id} className="flex items-center gap-3 p-4">
+                  <Person user={u} note={`@${u.username}`} />
+                  {u.relationship === "friends" ? (
+                    <button
+                      type="button"
+                      onClick={() => openWithUser(u.username)}
+                      className={QUIET}
+                    >
+                      <MessageCircle size={15} aria-hidden />
+                      Message
+                    </button>
+                  ) : u.relationship === "outgoing_request" ? (
+                    <span className="shrink-0 px-2 text-[13px] font-medium text-muted">
+                      Request sent
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void (asked ? answer(asked.id, "accept").then(() => setText("")) : add(u.username))
+                      }
+                      disabled={busy === u.username || busy === asked?.id}
+                      className={SOLID}
+                      style={BRAND}
+                    >
+                      {asked || u.relationship === "incoming_request" ? (
+                        "Accept"
+                      ) : (
+                        <>
+                          <UserPlus size={15} aria-hidden />
+                          Add
+                        </>
+                      )}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </Section>
+      ) : null}
+
+      {nothing ? (
+        <p className="mt-10 text-center text-sm text-muted">
+          {term.length < 2 ? "Type one more letter to find readers." : `No one called “${text.trim()}”.`}
+        </p>
+      ) : null}
+
+      {!term && requests?.outgoing.length ? (
+        <Section title="Waiting for a reply" count={requests.outgoing.length}>
+          <ul className={cn(CARD, "divide-y divide-border/70")}>
+            {requests.outgoing.map((r) => (
+              <li key={r.id} className="flex items-center gap-3 p-4">
+                <Person user={r.user} note={`Sent ${when(r.createdAt)}`} />
                 <button
                   type="button"
-                  onClick={() => void act(r.id, "cancel")}
-                  disabled={busy === `${r.id}:cancel`}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border bg-background px-3 py-1.5 text-[12px] font-semibold text-muted transition hover:bg-hover hover:text-foreground disabled:opacity-60"
+                  onClick={() => void answer(r.id, "cancel")}
+                  disabled={busy === r.id}
+                  className={QUIET}
                 >
-                  {busy === `${r.id}:cancel` ? (
-                    <Loader2 size={12} className="animate-spin" aria-hidden />
-                  ) : (
-                    <X size={12} aria-hidden />
-                  )}
                   Cancel
                 </button>
               </li>
             ))}
           </ul>
-        </section>
+        </Section>
       ) : null}
     </div>
   );
 }
 
-// ───────────────────────── Find people ─────────────────────────
+/** "just now", "3h ago", or "on Dec 4". */
+function when(iso: string) {
+  const short = ago(iso);
+  if (short === "now") return "just now";
+  return /^\d+[mhd]$/.test(short) ? `${short} ago` : `on ${short}`;
+}
 
-function FindPeople({ onSent }: { onSent: () => void }) {
-  const [query, setQuery] = useState("");
-  const [debounced, setDebounced] = useState("");
-  const [results, setResults] = useState<SearchResult[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  const reqSeq = useRef(0);
-
-  useEffect(() => {
-    const handle = window.setTimeout(() => setDebounced(query.trim()), 220);
-    return () => window.clearTimeout(handle);
-  }, [query]);
-
-  useEffect(() => {
-    if (debounced.length < 2) {
-      setResults([]);
-      setLoading(false);
-      setError(null);
-      return;
-    }
-    const seq = ++reqSeq.current;
-    setLoading(true);
-    setError(null);
-    fetch(`/api/users/search?q=${encodeURIComponent(debounced)}`, {
-      cache: "no-store",
-    })
-      .then(async (res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return (await res.json()) as { users: SearchResult[] };
-      })
-      .then((data) => {
-        if (seq !== reqSeq.current) return;
-        setResults(data.users);
-      })
-      .catch((e) => {
-        if (seq !== reqSeq.current) return;
-        setError(e instanceof Error ? e.message : "Search failed");
-      })
-      .finally(() => {
-        if (seq !== reqSeq.current) return;
-        setLoading(false);
-      });
-  }, [debounced]);
-
-  async function sendRequest(username: string) {
-    setBusy(username);
-    try {
-      const res = await fetch("/api/friends/requests", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username }),
-      });
-      if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as {
-          error?: string;
-        };
-        setError(data.error || `HTTP ${res.status}`);
-        return;
-      }
-      const data = (await res.json()) as {
-        status: RelationshipStatus;
-      };
-      trackFriendAction("request");
-      setResults((prev) =>
-        prev.map((u) =>
-          u.username.toLowerCase() === username.toLowerCase()
-            ? { ...u, relationship: data.status }
-            : u
-        )
-      );
-      onSent();
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  const hint = useMemo(() => {
-    if (query.length === 0) return "Type a username to find readers.";
-    if (debounced.length < 2) return "Keep typing — at least 2 characters.";
-    if (!loading && results.length === 0) return "No readers matched that yet.";
-    return null;
-  }, [query, debounced, loading, results.length]);
-
+function Section({
+  title,
+  count,
+  action,
+  innerRef,
+  children,
+}: {
+  title: string;
+  count?: number;
+  action?: ReactNode;
+  innerRef?: React.Ref<HTMLElement>;
+  children: ReactNode;
+}) {
   return (
-    <div className="space-y-4">
-      <div className="rounded-2xl border border-border bg-card p-4 shadow-[var(--shadow-soft)]">
-        <label className="block">
-          <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">
-            Find a reader
-          </span>
-          <div className="mt-2 flex items-center gap-2 rounded-full border border-border bg-background px-3 py-2 focus-within:ring-2 focus-within:ring-sky-400/70">
-            <Search size={16} aria-hidden className="text-muted" />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="username or display name"
-              spellCheck={false}
-              autoCapitalize="off"
-              autoCorrect="off"
-              autoComplete="off"
-              className="w-full bg-transparent text-sm outline-none placeholder:text-muted/70"
-            />
-            {query ? (
-              <button
-                type="button"
-                onClick={() => setQuery("")}
-                aria-label="Clear"
-                className="text-muted hover:text-foreground"
-              >
-                <X size={14} aria-hidden />
-              </button>
-            ) : null}
-          </div>
-        </label>
-        {error ? (
-          <p className="mt-2 rounded-xl border border-rose-300/40 bg-rose-50/50 px-3 py-1.5 text-[12px] font-medium text-rose-700 dark:border-rose-700/50 dark:bg-rose-950/30 dark:text-rose-200">
-            {error}
-          </p>
-        ) : null}
+    <section ref={innerRef} className="mt-8">
+      <div className="mb-3 flex min-h-9 items-center justify-between gap-3">
+        <h2 className="font-display text-[19px] font-bold leading-none">
+          {title}
+          {count ? <span className="ml-2 text-[15px] font-medium text-muted">{count}</span> : null}
+        </h2>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function Person({ user, note }: { user: UserLite; note: string }) {
+  return (
+    <Link href={`/profile/${user.username}`} className="flex min-w-0 flex-1 items-center gap-3">
+      <ChatAvatar people={[user]} size={46} />
+      <span className="min-w-0">
+        <span className="block truncate text-[15px] font-semibold leading-tight">{user.name}</span>
+        <span className="mt-0.5 block truncate text-[13px] text-muted">{note}</span>
+      </span>
+    </Link>
+  );
+}
+
+function FriendCard({
+  friend,
+  busy,
+  onMessage,
+  onRemove,
+}: {
+  friend: Friend;
+  busy: boolean;
+  onMessage: () => void;
+  onRemove: () => void;
+}) {
+  const { user, reading } = friend;
+  return (
+    <li className={cn(CARD, "flex min-w-0 flex-col p-4")}>
+      <div className="flex items-center gap-1">
+        <Person user={user} note={`@${user.username}`} />
+        <FriendMenu user={user} busy={busy} onRemove={onRemove} />
       </div>
 
-      {loading ? (
-        <div className="flex items-center justify-center py-10">
-          <Loader2 className="h-5 w-5 animate-spin text-muted" aria-hidden />
-        </div>
-      ) : results.length ? (
-        <ul className="overflow-hidden rounded-2xl border border-border bg-card divide-y divide-border/70">
-          {results.map((u) => (
-            <li
-              key={u.id}
-              className="flex items-center gap-3 px-4 py-3.5"
-            >
-              <Link href={`/profile/${u.username}`}>
-                <Avatar user={u} />
-              </Link>
-              <div className="min-w-0 flex-1">
-                <Link
-                  href={`/profile/${u.username}`}
-                  className="block truncate font-semibold leading-tight hover:underline"
-                >
-                  {u.name}
-                </Link>
-                <p className="truncate text-[12px] text-muted">
-                  @{u.username}
-                  {u.bio ? ` · ${u.bio}` : ""}
-                </p>
-              </div>
-              <RelationshipButton
-                relationship={u.relationship}
-                username={u.username}
-                busy={busy === u.username}
-                onSend={() => void sendRequest(u.username)}
-              />
-            </li>
-          ))}
-        </ul>
-      ) : hint ? (
-        <div className="rounded-2xl border border-dashed border-border bg-card/50 px-5 py-8 text-center text-sm text-muted">
-          {hint}
-        </div>
+      {reading ? (
+        <Link
+          href={`/book/${reading.book.slug || reading.book.id}`}
+          className="group/book mt-4 flex items-center gap-3"
+        >
+          {reading.book.thumbnail ? (
+            <Image
+              src={reading.book.thumbnail}
+              alt=""
+              width={44}
+              height={66}
+              className="h-[66px] w-[44px] shrink-0 rounded-md object-cover shadow-[var(--shadow-soft)]"
+            />
+          ) : (
+            <span className="flex h-[66px] w-[44px] shrink-0 items-center justify-center rounded-md bg-pill text-muted">
+              <BookOpen size={17} aria-hidden />
+            </span>
+          )}
+          <span className="min-w-0">
+            <span className="block text-[12px] text-muted">
+              {reading.status === "read" ? "Finished" : "Wants to read"} · {ago(reading.at)}
+            </span>
+            <span className="mt-0.5 line-clamp-2 text-[14px] font-semibold leading-snug group-hover/book:underline">
+              {reading.book.title}
+            </span>
+          </span>
+        </Link>
       ) : null}
-    </div>
+
+      <div className="mt-auto pt-4">
+        <button type="button" onClick={onMessage} className={cn(QUIET, "w-full")}>
+          <MessageCircle size={15} aria-hidden />
+          Message
+        </button>
+      </div>
+    </li>
   );
 }
 
-function RelationshipButton({
-  relationship,
-  username,
+function FriendMenu({
+  user,
   busy,
-  onSend,
+  onRemove,
 }: {
-  relationship: RelationshipStatus;
-  username: string;
+  user: UserLite;
   busy: boolean;
-  onSend: () => void;
+  onRemove: () => void;
 }) {
-  const { openWithUser } = useDm();
+  const [open, setOpen] = useState(false);
+  const [sure, setSure] = useState(false);
+  const boxRef = useRef<HTMLDivElement | null>(null);
 
-  if (relationship === "friends") {
-    return (
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent ? e.key !== "Escape" : boxRef.current?.contains(e.target as Node))
+        return;
+      setOpen(false);
+      setSure(false);
+    };
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, [open]);
+
+  const item =
+    "flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-[13.5px] font-medium transition hover:bg-hover";
+
+  return (
+    <div ref={boxRef} className="relative -mr-1.5 shrink-0">
       <button
         type="button"
-        onClick={() => openWithUser(username)}
-        className="inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-semibold text-white shadow-[var(--shadow-pop)]"
-        style={{ background: "var(--gradient-brand)" }}
+        onClick={() => {
+          setOpen((v) => !v);
+          setSure(false);
+        }}
+        aria-label={`More about ${user.name}`}
+        aria-expanded={open}
+        className="flex h-9 w-9 items-center justify-center rounded-full text-muted transition hover:bg-hover hover:text-foreground"
       >
-        <MessageCircle size={12} aria-hidden />
-        Message
+        {busy ? (
+          <Loader2 size={17} aria-hidden className="animate-spin" />
+        ) : (
+          <MoreHorizontal size={18} aria-hidden />
+        )}
       </button>
-    );
-  }
-  if (relationship === "outgoing_request") {
-    return (
-      <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border bg-background px-3 py-1.5 text-[11px] font-semibold text-muted">
-        <Clock size={12} aria-hidden />
-        Pending
-      </span>
-    );
-  }
-  if (relationship === "incoming_request") {
-    return (
-      <Link
-        href="/friends?tab=requests"
-        className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border bg-background px-3 py-1.5 text-[11px] font-semibold text-foreground hover:bg-hover"
-      >
-        <Clock size={12} aria-hidden />
-        Respond
-      </Link>
-    );
-  }
-  return (
-    <button
-      type="button"
-      onClick={onSend}
-      disabled={busy}
-      aria-label={`Send friend request to ${username}`}
-      className="inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-semibold text-white shadow-[var(--shadow-pop)] transition active:translate-y-px disabled:opacity-60"
-      style={{ background: "var(--gradient-brand)" }}
-    >
-      {busy ? (
-        <Loader2 size={12} className="animate-spin" aria-hidden />
-      ) : (
-        <UserPlus size={12} aria-hidden />
-      )}
-      Add
-    </button>
-  );
-}
-
-// ───────────────────────── Misc helpers ─────────────────────────
-
-function EmptyState({
-  icon,
-  title,
-  hint,
-  cta,
-}: {
-  icon: React.ReactNode;
-  title: string;
-  hint: string;
-  cta?: { label: string; onClick: () => void };
-}) {
-  return (
-    <div className="rounded-3xl border border-dashed border-border bg-card/50 px-6 py-12 text-center">
-      <div
-        aria-hidden
-        className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full text-white"
-        style={{ background: "var(--gradient-brand)" }}
-      >
-        {icon}
-      </div>
-      <p className="text-base font-bold">{title}</p>
-      <p className="mt-1 text-sm text-muted">{hint}</p>
-      {cta ? (
-        <button
-          type="button"
-          onClick={cta.onClick}
-          className="mt-5 inline-flex rounded-full px-4 py-2 text-sm font-semibold text-white shadow-[var(--shadow-pop)]"
-          style={{ background: "var(--gradient-brand)" }}
-        >
-          {cta.label}
-        </button>
+      {open ? (
+        <div className="absolute right-0 top-[calc(100%+4px)] z-20 w-52 rounded-2xl border border-border bg-card p-1.5 shadow-[var(--shadow-pop)]">
+          <Link href={`/profile/${user.username}`} className={item}>
+            <UserRound size={16} aria-hidden className="text-muted" />
+            View profile
+          </Link>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              if (!sure) return setSure(true);
+              setOpen(false);
+              onRemove();
+            }}
+            className={cn(item, "text-rose-600 dark:text-rose-300", sure && "font-bold")}
+          >
+            <UserMinus size={16} aria-hidden />
+            {sure ? "Tap again to remove" : "Remove friend"}
+          </button>
+        </div>
       ) : null}
-    </div>
-  );
-}
-
-function ErrorBox({ message }: { message: string }) {
-  return (
-    <div className="rounded-2xl border border-rose-300/40 bg-rose-50/50 px-4 py-6 text-center text-sm text-rose-700 dark:border-rose-700/50 dark:bg-rose-950/30 dark:text-rose-200">
-      {message}
     </div>
   );
 }

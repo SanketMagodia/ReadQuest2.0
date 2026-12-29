@@ -10,6 +10,8 @@ const messageSchema = new Schema(
     },
     sender: { type: Schema.Types.ObjectId, ref: "User", required: true },
     content: { type: String, required: true, maxlength: 1500, trim: true },
+    /** "system" lines are written by a group itself: joins, exits, renames. */
+    kind: { type: String, enum: ["text", "system"], default: "text" },
   },
   { timestamps: true }
 );

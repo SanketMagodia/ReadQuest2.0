@@ -1,12 +1,6 @@
-import { ShelfLoadingStage } from "@/components/ui/ShelfLoadingStage";
+import { BirdLoader } from "@/components/ui/BirdLoader";
 
-/** Shown while a page in the main shell is still arriving. Same shelf as the in-page loaders, so the lone gif never flashes first. */
+/** Shown while a page in the main shell is still arriving. */
 export default function MainLoading() {
-  return (
-    <ShelfLoadingStage
-      className="min-h-[min(70vh,720px)]"
-      lines={["The shelf is turning", "One moment"]}
-      hint="Loading…"
-    />
-  );
+  return <BirdLoader label="Loading…" />;
 }

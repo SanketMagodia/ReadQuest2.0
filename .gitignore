@@ -39,3 +39,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# summary backups from scripts/load-gists.ts
+/.gist-backups/

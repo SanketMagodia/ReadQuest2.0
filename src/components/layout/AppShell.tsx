@@ -1,19 +1,44 @@
 "use client";
 
+import {
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+  type PointerEvent,
+  type ReactNode,
+} from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { BookOpen, Compass, Martini, UserRound, Users } from "lucide-react";
+import {
+  BookOpen,
+  Compass,
+  LogIn,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Shield,
+  UserRound,
+  Users,
+} from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useSession } from "next-auth/react";
+import { isGistPage } from "@/lib/keep-line";
 import { cn } from "@/lib/utils";
+import { MY_SPACE } from "@/lib/brand";
+import { MOOD_MAP, isMoodId } from "@/lib/moods";
+import { isNavDocked, setNavDocked, subscribeNavDock } from "@/lib/nav-dock";
 import { ThemeToggle } from "./theme-toggle";
 import { TheGistClubLogo } from "@/components/brand/TheGistClubLogo";
 import { RightRail } from "./RightRail";
 import { NotificationsBell } from "./NotificationsBell";
+import { KeepLineBubble } from "@/components/memories/KeepLineBubble";
 import { MessagesBubble } from "@/components/dm/MessagesBubble";
 import { JoinReadquestSidebarCard } from "@/components/auth/UnlockFeatures";
 import { SidebarFooter } from "@/components/layout/SidebarFooter";
+import { useDockSwell } from "@/components/layout/use-dock-swell";
 import { SidebarAccount } from "@/components/layout/SidebarAccount";
+import { SignOutButton } from "@/components/layout/SignOutButton";
+import { MoodSky, moodLightVars } from "@/components/mood/MoodSky";
+import { useMood } from "@/components/mood/MoodProvider";
 import { SidebarMood } from "@/components/mood/SidebarMood";
 
 import type { LucideIcon } from "lucide-react";
@@ -26,12 +51,11 @@ type NavItem = {
 
 /**
  * Home is the personalized gist stream; the searchable library lives at /explore.
- * Profile and sign-in are in the account control at the foot of the sidebar.
+ * The reader's own space and sign-in are at the foot of the sidebar.
  */
 const navMain: NavItem[] = [
   { href: "/", label: "Gists", icon: BookOpen },
   { href: "/explore", label: "Explore", icon: Compass },
-  { href: "/clubs", label: "Clubs", icon: Martini },
   { href: "/friends", label: "Friends", icon: Users },
 ];
 
@@ -40,80 +64,282 @@ function navActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
+const TAB_CLASS =
+  "rq-glass-item flex min-w-0 flex-1 basis-0 flex-col items-center justify-center rounded-[26px] py-1 text-[10px] font-semibold";
+
+/** Feeds the pointer position to the hover sheen in `.rq-glass-item`. */
+function trackSheen(e: PointerEvent<HTMLElement>) {
+  if (e.pointerType === "touch") return;
+  const box = e.currentTarget.getBoundingClientRect();
+  e.currentTarget.style.setProperty("--sheen-x", `${e.clientX - box.left}px`);
+  e.currentTarget.style.setProperty("--sheen-y", `${e.clientY - box.top}px`);
+}
+
+/**
+ * The drop of glass behind the current nav item. One element slides between
+ * items, so it relies on every item in the list being the same size.
+ */
+function GlassLens({ index, axis }: { index: number; axis: "x" | "y" }) {
+  return (
+    <span
+      aria-hidden
+      className={`rq-lens rq-lens--${axis}`}
+      data-hidden={index < 0 || undefined}
+      style={{ "--i": Math.max(index, 0) } as CSSProperties}
+    >
+      {/* Re-keyed so the stretch replays on every move. */}
+      <span key={index} className="rq-lens-body" />
+    </span>
+  );
+}
+
+/**
+ * One stop on the sidebar. Collapsed, it takes part in the swell and its name
+ * pops out beside it; open, it is just a wrapper.
+ */
+function SideItem({
+  label,
+  docked,
+  children,
+}: {
+  label: string;
+  docked: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div data-dock-item className="rq-side-item relative">
+      {children}
+      {/* The control inside carries its own accessible name. */}
+      {docked ? (
+        <span aria-hidden className="rq-dock-label">
+          {label}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { data: session } = useSession();
+  const { data: session, status } = useSession();
+  const guest = status === "unauthenticated";
   const username = session?.user?.username;
   const avatar = session?.user?.image ?? "";
   // Signed-in readers follow their mood theme; guests keep the light/dark toggle.
   const loggedIn = Boolean(session?.user?.id);
+  const { activeMood, ownMood } = useMood();
+  const docked = useSyncExternalStore(subscribeNavDock, isNavDocked, () => false);
+  const { railRef, swell, settle } = useDockSwell<HTMLDivElement>();
+  // Set once the reader has used the toggle: focus then follows the button to
+  // its new spot, which a plain page load must not do.
+  const [toggled, setToggled] = useState(false);
+  const toggleDock = () => {
+    settle();
+    setToggled(true);
+    setNavDocked(!docked);
+  };
+  // Behind the gists and the information pages; Explore paints its own scene.
+  const skyMood = ["/", "/about", "/guidelines", "/privacy"].includes(pathname)
+    ? activeMood
+    : "";
+  const activeIndex = navMain.findIndex((n) => navActive(pathname, n.href));
+  // The reader's own pages only: someone else's profile isn't their space.
+  const inMySpace =
+    Boolean(username) &&
+    (pathname === "/memories" ||
+      pathname.toLowerCase() === `/profile/${username}`.toLowerCase());
+  // The profile tab sits after the main items in the bottom bar.
+  const tabIndex = inMySpace ? navMain.length : activeIndex;
 
   return (
-    <div className="mx-auto flex min-h-full w-full max-w-7xl gap-0 px-3 layout-wide:gap-2 layout-wide:px-2 xl:gap-3 xl:px-3">
+    <div
+      data-mood-sky={skyMood || undefined}
+      style={skyMood ? moodLightVars(skyMood) : undefined}
+      // `isolate` gives the sky a floor to sit on: without it, its negative
+      // z-index would drop it behind the body background.
+      // Column widths live in globals.css: equal sides while the sidebar is
+      // open, and the page takes over the room when it is collapsed.
+      className="rq-shell isolate mx-auto flex min-h-full w-full max-w-7xl px-3 layout-wide:grid layout-wide:max-w-none layout-wide:gap-x-3 layout-wide:px-0"
+    >
+      {skyMood ? <MoodSky key={skyMood} mood={skyMood} /> : null}
+
       {/* Wide layout sidebar (landscape tablets / desktops) */}
-      <aside className="sticky top-0 z-20 hidden h-[100dvh] min-h-0 shrink-0 flex-col overflow-visible border-r border-border/50 bg-background/75 py-4 backdrop-blur layout-wide:flex lg:w-48 xl:w-52">
-        <div className="mb-4 shrink-0 flex items-center justify-between gap-2 px-3">
-          <TheGistClubLogo height={36} priority />
-          {loggedIn ? null : <ThemeToggle />}
-        </div>
-
-        <nav
-          className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain px-2"
-          aria-label="Primary"
+      <aside className="sticky top-0 z-20 col-start-1 row-start-1 hidden h-[100dvh] min-w-0 self-start layout-wide:block">
+        <div
+          ref={railRef}
+          data-docked={docked || undefined}
+          onPointerMove={docked ? swell : undefined}
+          onPointerLeave={docked ? settle : undefined}
+          className="rq-sidebar relative flex h-full min-h-0 flex-col border-r border-border/50 bg-background/75 py-4 backdrop-blur"
         >
-          {navMain.map((item) => {
-            const Icon = item.icon;
-            const href = item.href;
-            const active = navActive(pathname, item.href);
-            return (
-              <Link
-                key={item.href}
-                href={href}
-                aria-current={active ? "page" : undefined}
-                className={cn(
-                  "group relative flex items-center gap-4 rounded-full px-4 py-3 text-[16px] font-semibold transition",
-                  active
-                    ? "bg-pill text-foreground"
-                    : "text-muted hover:bg-hover hover:text-foreground"
-                )}
-              >
-                {active ? (
-                  <span
-                    aria-hidden
-                    className="absolute left-0 top-1/2 h-7 w-1 -translate-y-1/2 rounded-r-full"
-                    style={{ background: "var(--gradient-brand)" }}
-                  />
-                ) : null}
-                <Icon
-                  size={20}
-                  aria-hidden
-                  strokeWidth={active ? 2.4 : 1.9}
-                  className={active ? "text-foreground" : ""}
-                />
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
-
-          {username ? (
-            <div className="mt-2 border-t border-border/70 pt-4">
-              <NotificationsBell variant="sidebar" />
+          {docked ? (
+            // Same total height as the open header, so nothing below it moves.
+            <div className="rq-side-swap -mt-1 mb-3 h-10 shrink-0 px-2">
+              <SideItem label="Expand sidebar" docked>
+                <button
+                  type="button"
+                  autoFocus={toggled}
+                  onClick={toggleDock}
+                  aria-label="Expand sidebar"
+                  className="rq-glass-item rq-dock-scale flex h-10 w-full items-center rounded-full px-4"
+                >
+                  <PanelLeftOpen size={20} aria-hidden strokeWidth={1.9} className="rq-glass-icon" />
+                </button>
+              </SideItem>
             </div>
-          ) : null}
-        </nav>
+          ) : (
+            <div className="mb-4 flex h-8 shrink-0 items-center justify-between gap-1 pl-4 pr-2">
+              <TheGistClubLogo height={36} priority />
+              <div className="rq-side-swap flex items-center gap-1">
+                {loggedIn ? null : <ThemeToggle className="h-8 w-8" />}
+                <button
+                  type="button"
+                  autoFocus={toggled}
+                  onClick={toggleDock}
+                  aria-label="Collapse sidebar"
+                  title="Collapse sidebar"
+                  className="flex h-8 w-8 items-center justify-center rounded-full text-muted outline-none transition hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                >
+                  <PanelLeftClose size={17} aria-hidden />
+                </button>
+              </div>
+            </div>
+          )}
 
-        <div className="mt-auto shrink-0 space-y-2">
-          {!username ? <JoinReadquestSidebarCard /> : null}
-          <SidebarAccount />
-          {username ? <SidebarMood /> : null}
-          <SidebarFooter />
+          <nav
+            // The vertical padding keeps the lens shadow clear of the scroll
+            // clip. Collapsed, nothing may clip: icons swell past the edge.
+            className={cn(
+              "flex min-h-0 flex-1 flex-col gap-1 px-2 py-1",
+              docked ? "overflow-visible" : "overflow-y-auto overflow-x-hidden overscroll-contain"
+            )}
+            aria-label="Primary"
+          >
+            <div className="relative flex flex-col gap-1">
+              <GlassLens index={activeIndex} axis="y" />
+              {navMain.map((item, i) => {
+                const Icon = item.icon;
+                const active = i === activeIndex;
+                return (
+                  <SideItem key={item.href} label={item.label} docked={docked}>
+                    <Link
+                      href={item.href}
+                      aria-current={active ? "page" : undefined}
+                      onPointerMove={trackSheen}
+                      className="rq-glass-item rq-dock-scale flex h-[var(--side-row)] items-center gap-4 rounded-full px-4 text-[16px] font-semibold"
+                    >
+                      <Icon
+                        size={20}
+                        aria-hidden
+                        strokeWidth={active ? 2.4 : 1.9}
+                        className="rq-glass-icon shrink-0"
+                      />
+                      <span className="rq-side-label">{item.label}</span>
+                    </Link>
+                  </SideItem>
+                );
+              })}
+            </div>
+
+            {username ? (
+              <div className="mt-2 flex flex-col gap-1 border-t border-border/70 pt-4">
+                <SideItem label="Notifications" docked={docked}>
+                  <NotificationsBell variant="sidebar" />
+                </SideItem>
+                <SideItem
+                  label={
+                    isMoodId(ownMood)
+                      ? `Reading mood: ${MOOD_MAP[ownMood].label}`
+                      : "Reading mood"
+                  }
+                  docked={docked}
+                >
+                  <SidebarMood docked={docked} />
+                </SideItem>
+                {session?.user?.role === "admin" ? (
+                  <SideItem label="Admin" docked={docked}>
+                    <Link
+                      href="/admin"
+                      aria-current={navActive(pathname, "/admin") ? "page" : undefined}
+                      onPointerMove={trackSheen}
+                      className="rq-glass-item rq-dock-scale flex h-[var(--side-row)] items-center gap-4 rounded-full px-4 text-[16px] font-semibold"
+                    >
+                      <Shield
+                        size={20}
+                        aria-hidden
+                        strokeWidth={1.9}
+                        className="rq-glass-icon shrink-0"
+                      />
+                      <span className="rq-side-label">Admin</span>
+                    </Link>
+                  </SideItem>
+                ) : null}
+              </div>
+            ) : null}
+          </nav>
+
+          <div className="mt-auto shrink-0 space-y-2">
+            {!username && !docked ? <JoinReadquestSidebarCard /> : null}
+            {guest && docked ? (
+              <div className="px-2">
+                <SideItem label="Light or dark" docked>
+                  <ThemeToggle variant="dock" />
+                </SideItem>
+              </div>
+            ) : null}
+            {username ? (
+              <SideItem label={MY_SPACE} docked={docked}>
+                <SidebarAccount docked={docked} active={inMySpace} />
+              </SideItem>
+            ) : (
+              <SidebarAccount docked={docked} />
+            )}
+            {docked ? (
+              // As tall as the footer it stands in for, so the avatar above
+              // doesn't shift when the sidebar opens or closes.
+              <div className="rq-side-foot">
+                {username ? (
+                  <div className="rq-side-swap px-2">
+                    <SideItem label="Sign out" docked>
+                      <SignOutButton username={username} docked />
+                    </SideItem>
+                  </div>
+                ) : null}
+                {guest ? (
+                  <div className="rq-side-swap px-2">
+                    <SideItem label="Sign in" docked>
+                      <Link
+                        href="/login"
+                        aria-label="Sign in"
+                        className="rq-glass-item rq-dock-scale flex h-[var(--side-row)] items-center rounded-full px-4"
+                      >
+                        <LogIn
+                          size={20}
+                          aria-hidden
+                          strokeWidth={1.9}
+                          className="rq-glass-icon shrink-0"
+                        />
+                      </Link>
+                    </SideItem>
+                  </div>
+                ) : null}
+              </div>
+            ) : (
+              // Held at full width so its lines don't re-wrap while it opens.
+              <div className="rq-side-swap overflow-hidden">
+                <div className="w-[var(--side-w)]">
+                  <SidebarFooter />
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </aside>
 
       {/* Main column. `min-w-0` is critical: without it, any unbreakable long
           string (URLs, code) in children would force this flex item wider
           than its share and overflow the whole shell on narrow phones. */}
-      <main className="min-h-[100dvh] min-w-0 flex-1 pb-[var(--bottomnav-h)] layout-wide:pb-8 layout-wide:px-1">
+      <main className="rq-main min-h-[100dvh] min-w-0 flex-1 pb-[var(--bottomnav-h)] layout-wide:col-start-2 layout-wide:row-start-1 layout-wide:w-full layout-wide:justify-self-center layout-wide:pb-8">
         {/* Compact layout top bar (phones + portrait tablets).
             Pared back to a wordmark on the left and the bell on the right
             edge; account actions moved to the profile cover's menu. Its
@@ -134,80 +360,73 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Right rail (lg+) — content adapts per route. */}
       <RightRail />
 
-      {/* Compact layout bottom nav */}
+      {/* Compact layout bottom nav: a floating glass capsule. It has to fit
+          inside `--bottomnav-h`, which the page and the gist reel reserve. */}
       <nav
         aria-label="Bottom"
-        className="fixed inset-x-0 bottom-0 z-40 flex w-full items-stretch justify-between border-t border-border bg-background/95 px-1 pt-1 pb-[calc(0.5rem+env(safe-area-inset-bottom))] shadow-[0_-8px_24px_-18px_rgba(15,23,42,0.5)] backdrop-blur layout-wide:hidden"
+        className={cn(
+          "rq-glass-bar fixed inset-x-3 bottom-[calc(0.5rem+env(safe-area-inset-bottom,0px))] z-40 mx-auto max-w-lg rounded-[30px] p-1 layout-wide:hidden",
+          // The next gist waits behind it there, so the glass is clearer.
+          isGistPage(pathname) && "rq-glass-bar--clear"
+        )}
       >
-        {navMain.map((item) => {
-          const Icon = item.icon;
-          const href = item.href;
-          const active = navActive(pathname, item.href);
-          return (
-            <Link
-              key={item.href}
-              href={href}
-              aria-label={item.label}
-              aria-current={active ? "page" : undefined}
-              className={cn(
-                "flex flex-1 flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[10px] font-semibold transition",
-                active ? "text-foreground" : "text-muted"
-              )}
-            >
-              <span
-                className={cn(
-                  "flex h-8 w-8 items-center justify-center rounded-full",
-                  active ? "bg-pill" : ""
-                )}
-                style={
-                  active
-                    ? {
-                        background:
-                          "color-mix(in srgb, var(--brand-1) 14%, transparent)",
-                      }
-                    : undefined
-                }
+        <div className="relative flex">
+          <GlassLens index={tabIndex} axis="x" />
+          {navMain.map((item, i) => {
+            const Icon = item.icon;
+            const active = i === tabIndex;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-current={active ? "page" : undefined}
+                onPointerMove={trackSheen}
+                className={TAB_CLASS}
               >
-                <Icon size={20} aria-hidden strokeWidth={active ? 2.4 : 1.9} />
-              </span>
-              {item.label}
-            </Link>
-          );
-        })}
-        <Link
-          href={username ? `/profile/${username}` : "/login"}
-          aria-label="Profile"
-          aria-current={pathname.startsWith("/profile") ? "page" : undefined}
-          className={cn(
-            "flex flex-1 flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[10px] font-semibold transition",
-            pathname.startsWith("/profile") ? "text-foreground" : "text-muted"
-          )}
-        >
-          <span
-            className={cn(
-              "flex h-8 w-8 items-center justify-center overflow-hidden rounded-full",
-              pathname.startsWith("/profile")
-                ? "ring-2 ring-[var(--brand-1)]"
-                : ""
-            )}
+                <span className="rq-glass-icon flex h-7 w-7 items-center justify-center">
+                  <Icon size={20} aria-hidden strokeWidth={active ? 2.4 : 1.9} />
+                </span>
+                <span>{item.label}</span>
+              </Link>
+            );
+          })}
+          <Link
+            href={username ? `/profile/${username}` : "/login"}
+            aria-current={inMySpace ? "page" : undefined}
+            onPointerMove={trackSheen}
+            className={TAB_CLASS}
           >
-            {avatar ? (
-              <Image
-                src={avatar}
-                alt=""
-                width={32}
-                height={32}
-                className="h-full w-full object-cover"
-              />
-            ) : (
-              <UserRound size={20} aria-hidden />
-            )}
-          </span>
-          {username ? "You" : "Sign in"}
-        </Link>
+            <span className="rq-glass-icon flex h-7 w-7 items-center justify-center">
+              {avatar ? (
+                <Image
+                  src={avatar}
+                  alt=""
+                  width={26}
+                  height={26}
+                  className={cn(
+                    "h-[26px] w-[26px] rounded-full object-cover",
+                    inMySpace && "ring-2 ring-[var(--brand-1)]"
+                  )}
+                />
+              ) : (
+                <UserRound
+                  size={20}
+                  aria-hidden
+                  strokeWidth={inMySpace ? 2.4 : 1.9}
+                />
+              )}
+            </span>
+            <span className="whitespace-nowrap">{username ? MY_SPACE : "Sign in"}</span>
+          </Link>
+        </div>
       </nav>
 
-      {username ? <MessagesBubble /> : null}
+      {username ? (
+        <>
+          <KeepLineBubble />
+          <MessagesBubble />
+        </>
+      ) : null}
     </div>
   );
 }

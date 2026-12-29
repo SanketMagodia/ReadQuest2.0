@@ -42,7 +42,7 @@ export function trackSelectBook(bookId: string, title: string, source?: string) 
 /** A private line or note saved to the reader's own memories. */
 export function trackMemorySaved(
   bookId: string | null,
-  source: "gist" | "profile" | "summary"
+  source: "gist" | "profile" | "summary" | "quick"
 ) {
   gaEvent("memory_saved", {
     book_id: bookId ?? "none",

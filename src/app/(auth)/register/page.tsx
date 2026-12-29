@@ -1,10 +1,20 @@
-import { Suspense } from "react";
-import RegisterClient from "./RegisterClient";
+import { googleEnabled } from "@/auth-options";
+import { AuthForm } from "@/components/auth/AuthForm";
+import { pageTitle } from "@/lib/brand";
 
-export default function RegisterPage() {
+export const metadata = { title: pageTitle("Create an account") };
+
+export default async function RegisterPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
+  const { next } = await searchParams;
   return (
-    <Suspense fallback={null}>
-      <RegisterClient />
-    </Suspense>
+    <AuthForm
+      mode="register"
+      next={typeof next === "string" ? next : ""}
+      google={googleEnabled}
+    />
   );
 }

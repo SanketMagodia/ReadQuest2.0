@@ -1,7 +1,7 @@
 /**
  * Page state that survives client-side navigation and is gone on a full
  * reload — the browser's own idea of "this visit". Pages snapshot what they
- * loaded here so going Gists → Explore → Clubs → Gists picks up exactly where
+ * loaded here so going Gists → Explore → Friends → Gists picks up exactly where
  * the reader left off instead of fetching (and re-ranking) everything again.
  *
  * Sign-in and sign-out both do a full page load, so nothing in here can leak

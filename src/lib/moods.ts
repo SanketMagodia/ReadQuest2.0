@@ -26,7 +26,6 @@ export type MoodVars = Record<string, string>;
 export type Mood = {
   id: MoodId;
   label: string;
-  emoji: string;
   /** One-liner shown on the profile + picker. */
   blurb: string;
   /** Two swatch colors for the picker chip preview. */
@@ -92,7 +91,6 @@ export const MOODS: Mood[] = [
   {
     id: "rainy-nook",
     label: "Rainy Nook",
-    emoji: "🌧️",
     blurb: "Curled up indoors, rain on the glass.",
     swatch: ["#64748b", "#334155"],
     theme: "light",
@@ -101,7 +99,6 @@ export const MOODS: Mood[] = [
   {
     id: "beach-drift",
     label: "Beach Drift",
-    emoji: "🏖️",
     blurb: "Light, breezy vacation reads.",
     swatch: ["#06b6d4", "#f59e0b"],
     theme: "light",
@@ -110,7 +107,6 @@ export const MOODS: Mood[] = [
   {
     id: "snow-window",
     label: "Snow Window",
-    emoji: "❄️",
     blurb: "Snowfall outside, coffee on the sill.",
     swatch: ["#7dd3fc", "#e0f2fe"],
     theme: "dark",
@@ -119,7 +115,6 @@ export const MOODS: Mood[] = [
   {
     id: "midnight-lamp",
     label: "Midnight Lamp",
-    emoji: "🌙",
     blurb: "Late-night, deep in a story.",
     swatch: ["#f59e0b", "#7c3aed"],
     theme: "dark",
@@ -128,7 +123,6 @@ export const MOODS: Mood[] = [
   {
     id: "forest-cabin",
     label: "Forest Cabin",
-    emoji: "🌲",
     blurb: "Off-the-grid, slow and quiet.",
     swatch: ["#10b981", "#065f46"],
     theme: "dark",
@@ -137,7 +131,6 @@ export const MOODS: Mood[] = [
   {
     id: "cafe-corner",
     label: "Café Corner",
-    emoji: "☕",
     blurb: "Bright cloudy day, coffee in hand.",
     swatch: ["#f59e0b", "#d97706"],
     theme: "light",
@@ -146,7 +139,6 @@ export const MOODS: Mood[] = [
   {
     id: "train-window",
     label: "Train Window",
-    emoji: "🚆",
     blurb: "Landscape rushing by, page on the tray.",
     swatch: ["#0ea5e9", "#f97316"],
     theme: "light",
@@ -155,7 +147,6 @@ export const MOODS: Mood[] = [
   {
     id: "rooftop-dusk",
     label: "Rooftop Dusk",
-    emoji: "🌆",
     blurb: "Golden hour, string lights, city below.",
     swatch: ["#a855f7", "#f97316"],
     theme: "dark",

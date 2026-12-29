@@ -68,14 +68,24 @@ export function VibePromptBox({
   const canSubmit = value.trim().length >= 3 && !loading;
 
   return (
-    <div className="rq-vibe-box">
-      <div className="relative rounded-[22px] bg-card px-3.5 py-3">
-        <label
-          htmlFor="rq-vibe-input"
-          className="text-[12.5px] font-semibold text-foreground/90"
-        >
-          What do you feel like reading?
-        </label>
+    <div className="rq-search rq-vibe-box">
+      <div className="px-4 pb-3 pt-2.5 sm:px-5">
+        <div className="-mr-2 flex items-center justify-between gap-3">
+          <label
+            htmlFor="rq-vibe-input"
+            className="text-[13px] font-semibold text-foreground/90"
+          >
+            What do you feel like reading?
+          </label>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Back to search"
+            className="focus-ring flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-hover hover:text-foreground"
+          >
+            <X size={16} aria-hidden />
+          </button>
+        </div>
 
         <textarea
           id="rq-vibe-input"
@@ -87,7 +97,7 @@ export function VibePromptBox({
           maxLength={600}
           disabled={loading}
           placeholder="Say it however you like — “something slow and rainy about starting over”"
-          className="mt-1 w-full resize-none bg-transparent text-[14.5px] leading-relaxed outline-none placeholder:text-muted/60 disabled:opacity-60"
+          className="mt-1 w-full resize-none bg-transparent text-base leading-relaxed outline-none placeholder:text-muted disabled:opacity-60"
         />
 
         <div className="flex items-end justify-between gap-3">
@@ -108,8 +118,7 @@ export function VibePromptBox({
             type="button"
             onClick={onSubmit}
             disabled={!canSubmit}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold text-white shadow-[var(--shadow-pop)] transition active:translate-y-px disabled:opacity-45"
-            style={{ background: "var(--gradient-brand)" }}
+            className="inline-flex shrink-0 items-center gap-1.5 focus-ring rounded-[10px] bg-foreground px-3.5 py-2 text-[13px] font-semibold text-background transition-opacity hover:opacity-90 disabled:opacity-40"
           >
             {loading ? (
               <RefreshCw size={13} aria-hidden className="animate-spin" />

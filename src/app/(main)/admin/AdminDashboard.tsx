@@ -3,12 +3,15 @@
 import { useEffect, useState } from "react";
 import { LoadingIndicator } from "@/components/ui/LoadingIndicator";
 import { AdminUsers } from "./AdminUsers";
+import { AdminSuspicious } from "./AdminSuspicious";
 import { AdminBroadcasts } from "./AdminBroadcasts";
 
 type Stats = {
   counts: {
     books: number;
     users: number;
+    /** Accounts that look bot-made. */
+    suspicious: number;
     summaries: number;
     /** Books that have a blurb we can summarize. */
     eligibleBooks: number;
@@ -51,23 +54,27 @@ type Stats = {
   }[];
 };
 
-type AdminTab = "overview" | "users" | "broadcasts";
+type AdminTab = "overview" | "users" | "suspicious" | "broadcasts";
 
 export function AdminDashboard() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [tab, setTab] = useState<AdminTab>("overview");
+  const [suspicious, setSuspicious] = useState(0);
 
   useEffect(() => {
     void (async () => {
       const res = await fetch("/api/admin/stats", { cache: "no-store" });
       if (!res.ok) return;
-      setStats((await res.json()) as Stats);
+      const data = (await res.json()) as Stats;
+      setStats(data);
+      setSuspicious(data.counts.suspicious);
     })();
   }, []);
 
   const tabs: { id: AdminTab; label: string }[] = [
     { id: "overview", label: "Overview" },
     { id: "users", label: "Users" },
+    { id: "suspicious", label: suspicious ? `Suspicious (${suspicious})` : "Suspicious" },
     { id: "broadcasts", label: "Broadcasts" },
   ];
 
@@ -105,6 +112,7 @@ export function AdminDashboard() {
       : null}
 
       {tab === "users" ? <AdminUsers /> : null}
+      {tab === "suspicious" ? <AdminSuspicious onCount={setSuspicious} /> : null}
       {tab === "broadcasts" ? <AdminBroadcasts /> : null}
     </div>
   );

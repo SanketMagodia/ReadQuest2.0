@@ -3,7 +3,6 @@ import { NextResponse } from "next/server";
 import connectDB from "@/lib/db";
 import User from "@/models/User";
 import { getFollowCounts } from "@/lib/follows";
-import { getClubForUser } from "@/lib/clubs";
 
 export async function GET(
   _: Request,
@@ -24,13 +23,7 @@ export async function GET(
     const userId = (user._id as Types.ObjectId).toString();
     const follows = await getFollowCounts(userId);
 
-    // Whichever club they're in — running it or just reading along — so visitors
-    // can see where this reader hangs out.
-    const membership = await getClubForUser(userId);
-
     return NextResponse.json({
-      club: membership?.club ?? null,
-      clubRole: membership?.role ?? null,
       user: {
         id: userId,
         username: user.username,

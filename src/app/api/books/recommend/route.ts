@@ -14,7 +14,7 @@ const PICK_COUNT = 6;
 
 /**
  * Very small in-process throttle. Each recommendation is one LLM call plus a
- * handful of Open Library lookups, so we cap bursts per identity. Serverless
+ * handful of Open Library lookups, so we cap bursts per reader. Serverless
  * instances each keep their own window — good enough to stop a hammering tab,
  * and it never blocks a normal reader.
  */
@@ -97,8 +97,20 @@ function parseJsonObject(raw: string): unknown {
   }
 }
 
-/** AI book recommendations from a free-text description of a vibe. */
+/**
+ * AI book recommendations from a free-text description of a vibe. Signed-in
+ * readers only: every call costs money, so strangers must not reach the model.
+ */
 export async function POST(req: Request) {
+  const session = await getAppSession();
+  const userId = session?.user?.id;
+  if (!userId) {
+    return NextResponse.json(
+      { error: "Please sign in to get recommendations." },
+      { status: 401 }
+    );
+  }
+
   if (!isLlmConfigured()) {
     console.warn(
       "[recommend] OPENROUTER_API_KEY is missing — set it in server env (e.g. web/.env.local or Vercel → Environment Variables), then redeploy."
@@ -117,12 +129,7 @@ export async function POST(req: Request) {
     );
   }
 
-  const session = await getAppSession();
-  const identity =
-    session?.user?.id ??
-    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-    "anon";
-  if (rateLimited(identity)) {
+  if (rateLimited(userId)) {
     return NextResponse.json(
       { error: "That's a lot of ideas at once — give it a minute and try again." },
       { status: 429 }

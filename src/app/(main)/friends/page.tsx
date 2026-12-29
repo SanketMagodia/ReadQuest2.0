@@ -20,8 +20,8 @@ export default async function FriendsPage() {
         nextPath="/friends"
         hints={[
           "Find readers by username",
-          "See what friends are reading now",
-          "Message friends from the chat bubble",
+          "See what's on their shelves",
+          "Chat one to one, or start a group",
         ]}
       />
     );
@@ -29,12 +29,9 @@ export default async function FriendsPage() {
 
   return (
     <section className="mx-auto w-full max-w-2xl px-3 py-6 sm:px-0">
-      <header className="mb-5">
-        <h1 className="text-2xl font-extrabold tracking-tight">Friends</h1>
-        <p className="mt-1 text-sm text-muted">
-          See what your friends are reading and find new readers to connect
-          with.
-        </p>
+      <header>
+        <h1 className="font-display text-2xl font-bold leading-tight sm:text-[32px]">Friends</h1>
+        <p className="mt-1 text-sm text-muted">The people you read with.</p>
       </header>
       <Suspense fallback={null}>
         <FriendsClient />

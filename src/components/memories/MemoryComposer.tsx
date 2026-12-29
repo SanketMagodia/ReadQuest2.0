@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { BookOpen, Loader2, Quote, Search, X } from "lucide-react";
 import { trackMemorySaved } from "@/lib/analytics-events";
 import type { MemoryDTO } from "@/lib/memories";
+import { cn } from "@/lib/utils";
 
 type BookHit = {
   id: string;
@@ -12,10 +13,7 @@ type BookHit = {
   thumbnail?: string;
 };
 
-/**
- * The capture form on your own profile. The trigger lives in the section
- * header as a pill — this only renders the open panel.
- */
+/** The "Keep a line" pill in the Memories header on your own profile. */
 export function MemoryComposeButton({ onClick }: { onClick: () => void }) {
   return (
     <button
@@ -29,19 +27,26 @@ export function MemoryComposeButton({ onClick }: { onClick: () => void }) {
   );
 }
 
+/** The capture form, inline on your profile or floating over any page. */
 export function MemoryComposer({
   onSaved,
   open = false,
   onClose,
+  initialBook = null,
+  floating = false,
 }: {
   onSaved: (memory: MemoryDTO) => void;
   open?: boolean;
   onClose?: () => void;
+  /** Attached from the start; the reader can still swap or remove it. */
+  initialBook?: BookHit | null;
+  /** Opened from the "+" button rather than on the profile. */
+  floating?: boolean;
 }) {
   const [quote, setQuote] = useState("");
   const [note, setNote] = useState("");
   const [page, setPage] = useState("");
-  const [book, setBook] = useState<BookHit | null>(null);
+  const [book, setBook] = useState<BookHit | null>(initialBook);
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<BookHit[]>([]);
   const [searching, setSearching] = useState(false);
@@ -120,7 +125,7 @@ export function MemoryComposer({
         setError(j?.error ?? "Couldn't save that. Try again.");
         return;
       }
-      trackMemorySaved(book?.id ?? null, "profile");
+      trackMemorySaved(book?.id ?? null, floating ? "quick" : "profile");
       onSaved(j.memory);
       reset();
     } finally {
@@ -131,10 +136,13 @@ export function MemoryComposer({
   if (!open) return null;
 
   return (
-    <div className="rounded-2xl border border-border bg-card p-3.5 shadow-[var(--shadow-soft)]">
+    <div className={cn(
+        "rounded-2xl border border-border bg-card p-3.5",
+        floating ? "shadow-[var(--shadow-pop)]" : "shadow-[var(--shadow-soft)]"
+      )}>
       <div className="flex items-start justify-between gap-3">
         <p className="text-[13px] font-semibold uppercase tracking-[0.14em] text-muted">
-          New memory
+          {floating ? "Keep a line" : "New memory"}
         </p>
         <button
           type="button"
@@ -196,7 +204,11 @@ export function MemoryComposer({
                 className="w-full rounded-xl border border-border bg-background py-2 pl-9 pr-3 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
               />
               {searching || hits.length ? (
-                <ul className="absolute left-0 right-0 top-full z-20 mt-1 max-h-60 overflow-y-auto rounded-xl border border-border bg-card p-1 shadow-lg">
+                <ul className={cn(
+                    "absolute left-0 right-0 top-full z-20 my-1 max-h-60 overflow-y-auto rounded-xl border border-border bg-card p-1 shadow-lg",
+                    // The floating form sits low on a wide screen.
+                    floating && "layout-wide:bottom-full layout-wide:top-auto"
+                  )}>
                   {searching && !hits.length ? (
                     <li className="px-3 py-2 text-[12px] text-muted">Searching…</li>
                   ) : null}

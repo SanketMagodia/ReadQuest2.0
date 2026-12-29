@@ -18,7 +18,7 @@ export function ContactAdminButton({
   if (!session?.user?.id) {
     return (
       <a
-        href="/login?next=/about"
+        href="/login?next=%2Fabout%23contact"
         className={
           className ??
           "inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold text-white shadow-[var(--shadow-pop)]"

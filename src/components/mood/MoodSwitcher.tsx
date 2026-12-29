@@ -1,28 +1,34 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { ChevronDown, ChevronsUpDown, Palette } from "lucide-react";
+import { MoodIcon } from "@/components/mood/MoodIcon";
 import { cn } from "@/lib/utils";
 import { MOODS, MOOD_MAP, type MoodId } from "@/lib/moods";
 
 /**
- * Compact chip that opens the eight reading moods. Used on your own profile
- * and in the desktop sidebar — same control, so the picker never drifts.
+ * Opens the eight reading moods. A compact chip on your own profile, and a
+ * captioned row in the desktop sidebar — same menu, so the picker never drifts.
  */
 export function MoodSwitcher({
   value,
   onChange,
-  placement = "down",
-  fullWidth = false,
+  variant = "chip",
+  docked = false,
 }: {
   value: "" | MoodId;
   onChange: (mood: "" | MoodId) => void;
-  /** Sidebar sits at the foot, so the menu opens upward there. */
-  placement?: "down" | "up";
-  fullWidth?: boolean;
+  variant?: "chip" | "row";
+  /**
+   * The row in a collapsed sidebar. It shows the general mood icon, since one
+   * mood's own icon says little without its name, and the menu opens beside it.
+   */
+  docked?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement | null>(null);
+  /** Where the open sidebar's menu hangs. Fixed, as the list there scrolls. */
+  const [at, setAt] = useState({ left: 0, top: 0 });
 
   useEffect(() => {
     if (!open) return;
@@ -40,47 +46,79 @@ export function MoodSwitcher({
     };
   }, [open]);
 
+  const row = variant === "row";
   const current = value ? MOOD_MAP[value] : null;
   const swatch = current ? current.swatch : (["#94a3b8", "#475569"] as const);
+  const wash = `linear-gradient(135deg, ${swatch[0]} 0%, ${swatch[1]} 100%)`;
+  const hint = current ? `${current.label} — ${current.blurb}` : "Set your reading mood";
 
   return (
-    <div ref={ref} className={cn("relative shrink-0", fullWidth && "w-full")}>
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        aria-haspopup="menu"
-        title={current ? `${current.label} — ${current.blurb}` : "Set your reading mood"}
-        className={cn(
-          "relative inline-flex h-7 items-center gap-1.5 overflow-hidden rounded-full border border-border px-3 text-left transition hover:brightness-105 active:translate-y-px",
-          fullWidth && "h-9 w-full px-2.5"
-        )}
-      >
-        <span
-          aria-hidden
-          className="absolute inset-0"
-          style={{
-            background: `linear-gradient(135deg, ${swatch[0]} 0%, ${swatch[1]} 100%)`,
-            opacity: current ? 0.18 : 0.1,
+    <div ref={ref} className={cn("relative shrink-0", row && "w-full")}>
+      {row ? (
+        <button
+          type="button"
+          onClick={(e) => {
+            const box = e.currentTarget.getBoundingClientRect();
+            setAt({ left: box.left, top: box.bottom + 6 });
+            setOpen((v) => !v);
           }}
-        />
-        <span aria-hidden className="relative text-sm leading-none">
-          {current ? current.emoji : "🎭"}
-        </span>
-        <span
+          aria-expanded={open}
+          aria-haspopup="menu"
+          // Collapsed, the sidebar shows its own label on hover.
+          title={docked ? undefined : hint}
           className={cn(
-            "relative truncate text-[11px] font-bold uppercase tracking-wide",
-            fullWidth ? "flex-1" : "max-w-32"
+            "rq-glass-item rq-dock-scale flex min-h-[var(--side-row)] w-full items-center gap-4 rounded-full px-4 text-left",
+            open && "bg-pill text-foreground"
           )}
         >
-          {current ? current.label : "Set a mood"}
-        </span>
-        <ChevronDown
-          size={12}
-          aria-hidden
-          className={`relative shrink-0 text-muted transition ${open ? "rotate-180" : ""}`}
-        />
-      </button>
+          <span className="rq-glass-icon shrink-0">
+            {value && !docked ? (
+              <MoodIcon mood={value} size={20} />
+            ) : (
+              <Palette size={20} strokeWidth={1.9} aria-hidden />
+            )}
+          </span>
+          <span className="rq-side-label min-w-0 flex-1">
+            <span className="block truncate text-[13.5px] font-semibold leading-tight lg:text-[16px]">
+              Reading mood
+            </span>
+            <span className="block truncate text-[12px] leading-tight text-muted">
+              {current ? current.label : "Choose one"}
+            </span>
+          </span>
+          <ChevronsUpDown size={14} aria-hidden className="rq-side-label -ml-3 shrink-0 text-muted max-lg:hidden" />
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+          aria-haspopup="menu"
+          title={hint}
+          // Phones get it as a line of text; the chip needs a wide header.
+          className="relative inline-flex h-7 items-center gap-1.5 text-left transition active:translate-y-px layout-wide:overflow-hidden layout-wide:rounded-full layout-wide:border layout-wide:border-border layout-wide:px-3 layout-wide:hover:brightness-105"
+        >
+          <span
+            aria-hidden
+            className="absolute inset-0 layout-compact:hidden"
+            style={{ background: wash, opacity: current ? 0.18 : 0.1 }}
+          />
+          {value ? (
+            <MoodIcon mood={value} size={14} className="relative shrink-0" />
+          ) : (
+            <Palette size={14} aria-hidden className="relative shrink-0" />
+          )}
+          <span className="relative truncate text-[13px] layout-wide:max-w-32 layout-wide:text-[11px] layout-wide:font-bold layout-wide:uppercase layout-wide:tracking-wide">
+            {current ? <span className="text-muted layout-wide:hidden">Mood: </span> : null}
+            {current ? current.label : "Set a mood"}
+          </span>
+          <ChevronDown
+            size={12}
+            aria-hidden
+            className={cn("relative shrink-0 text-muted transition", open && "rotate-180")}
+          />
+        </button>
+      )}
 
       {open ? (
         <div
@@ -90,10 +128,17 @@ export function MoodSwitcher({
             // Grow past the trigger when the page has room, so each name
             // can sit in full. The cap keeps it on screen on a narrow phone.
             "w-max max-w-[calc(100vw-1.5rem)]",
-            placement === "up"
-              ? "absolute bottom-[calc(100%+8px)] left-0"
-              : "absolute left-0 mt-2"
+            docked
+              ? "absolute left-[calc(100%+24px)] top-[-1rem]"
+              : row
+                ? "fixed max-h-[calc(100dvh-var(--menu-top)-0.75rem)] overflow-y-auto"
+                : "absolute left-0 mt-2 layout-compact:-left-3"
           )}
+          style={
+            row && !docked
+              ? ({ ...at, "--menu-top": `${at.top}px` } as CSSProperties)
+              : undefined
+          }
         >
           <div className="mb-2 flex items-center justify-between">
             <p className="text-[11px] font-bold uppercase tracking-wide text-muted">
@@ -145,21 +190,31 @@ export function MoodSwitcher({
                       background: `linear-gradient(135deg, color-mix(in srgb, ${m.swatch[0]} ${mix}%, ${base}) 0%, color-mix(in srgb, ${m.swatch[1]} ${mix}%, ${base}) 100%)`,
                     }}
                   />
-                  <span className="relative flex items-center gap-1.5">
-                    <span aria-hidden className="text-sm">
-                      {m.emoji}
+                  <span className="relative flex items-center gap-2">
+                    <span
+                      aria-hidden
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
+                      style={{
+                        background: `color-mix(in srgb, ${m.swatch[0]} 22%, transparent)`,
+                      }}
+                    >
+                      <MoodIcon mood={m.id} size={17} />
                     </span>
-                    <span className="whitespace-nowrap text-[12px] font-bold">{m.label}</span>
-                    <span className="sr-only">
-                      {light ? "Light background" : "Dark background"}
+                    <span className="min-w-[6.75rem]">
+                      <span className="block whitespace-nowrap text-[12px] font-bold leading-tight">
+                        {m.label}
+                      </span>
+                      <span className="sr-only">
+                        {light ? "Light background" : "Dark background"}
+                      </span>
+                      <span
+                        className={`mt-0.5 line-clamp-2 w-0 min-w-full text-[10px] leading-tight ${
+                          light ? "text-stone-600" : "text-stone-400"
+                        }`}
+                      >
+                        {m.blurb}
+                      </span>
                     </span>
-                  </span>
-                  <span
-                    className={`relative mt-0.5 block w-0 min-w-full truncate text-[10px] ${
-                      light ? "text-stone-600" : "text-stone-400"
-                    }`}
-                  >
-                    {m.blurb}
                   </span>
                 </button>
               );

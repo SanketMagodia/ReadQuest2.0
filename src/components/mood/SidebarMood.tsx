@@ -6,10 +6,10 @@ import { MoodSwitcher } from "@/components/mood/MoodSwitcher";
 import { isMoodId, type MoodId } from "@/lib/moods";
 
 /**
- * Reading-mood picker at the foot of the wide-layout sidebar, just below
- * the account button. Guests don't get it — they have no mood to save.
+ * Reading-mood picker in the wide-layout sidebar, listed under Notifications.
+ * Guests don't get it — they have no mood to save.
  */
-export function SidebarMood() {
+export function SidebarMood({ docked = false }: { docked?: boolean }) {
   const { status } = useSession();
   const { ownMood, setOwnMood } = useMood();
 
@@ -29,13 +29,11 @@ export function SidebarMood() {
   }
 
   return (
-    <div className="px-2">
-      <MoodSwitcher
-        value={value}
-        onChange={(m) => void save(m)}
-        placement="up"
-        fullWidth
-      />
-    </div>
+    <MoodSwitcher
+      value={value}
+      onChange={(m) => void save(m)}
+      variant="row"
+      docked={docked}
+    />
   );
 }

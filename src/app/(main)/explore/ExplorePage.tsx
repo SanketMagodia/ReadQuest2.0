@@ -30,8 +30,6 @@ import { useSession } from "next-auth/react";
 import { LoadingIndicator } from "@/components/ui/LoadingIndicator";
 import { Reveal } from "@/components/ui/Reveal";
 import { useInfiniteScroll } from "@/lib/hooks/useInfiniteScroll";
-import { ClubHomeCard } from "@/components/clubs/ClubHomeCard";
-import type { ClubSummary } from "@/lib/clubs";
 import { JoinReadquestFeedCard } from "@/components/auth/UnlockFeatures";
 import { BRAND_NAME } from "@/lib/brand";
 import {
@@ -164,10 +162,6 @@ export default function ExplorePage() {
   const [aiResult, setAiResult] = useState<VibeResult | null>(
     () => readCache<VibeResult | null>("explore:vibe") ?? null
   );
-  const [myClub, setMyClub] = useState<ClubSummary | null>(
-    () => readCache<ClubSummary | null>("explore:my-club") ?? null
-  );
-  const showsClub = !isGuest && Boolean(myClub);
   const seqRef = useRef(0);
   const seenRef = useRef<Set<string>>(
     new Set(restored?.books.map((b) => b.id) ?? [])
@@ -185,27 +179,6 @@ export default function ExplorePage() {
   useEffect(() => {
     writeCache("explore:vibe", aiResult);
   }, [aiResult]);
-
-  // A club sits beside the NYT top picks when the reader is in one. Shown from
-  // the cache at once, then checked again — joining or leaving happens
-  // elsewhere.
-  useEffect(() => {
-    if (status !== "authenticated") {
-      if (status === "unauthenticated") setMyClub(null);
-      return;
-    }
-    let cancelled = false;
-    void (async () => {
-      const res = await fetch("/api/clubs/me", { cache: "no-store" });
-      if (!res.ok) return;
-      const data = (await res.json()) as { club: ClubSummary | null };
-      writeCache("explore:my-club", data.club);
-      if (!cancelled) setMyClub(data.club);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [status]);
 
   const fetchBooks = useCallback(
     async ({
@@ -605,6 +578,7 @@ export default function ExplorePage() {
         searching={initialLoading}
         category={category}
         onClearFilters={clearFilters}
+        canRecommend={status === "authenticated"}
         aiMode={aiMode}
         onToggleAi={() => {
           setAiError(null);
@@ -634,26 +608,20 @@ export default function ExplorePage() {
         />
       ) : null}
 
-      {/* Club (or a join CTA for guests) sits beside the NYT top picks. */}
+      {/* Guests get a join CTA beside the NYT top picks. */}
       {!isSearching ? (
         <Reveal>
           <div className="flex flex-col gap-3 layout-wide:-mx-4 lg:gap-4">
             <div
               className={`grid items-stretch gap-3 lg:gap-4 ${
-                isGuest || showsClub
-                  ? showsClub
-                    ? "grid-cols-[minmax(0,3fr)_minmax(0,7fr)] layout-wide:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]"
-                    : "grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]"
+                isGuest
+                  ? "grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]"
                   : "grid-cols-1"
               }`}
             >
               {isGuest ? (
                 <div className="h-full min-w-0">
                   <JoinReadquestFeedCard />
-                </div>
-              ) : myClub ? (
-                <div className="h-full min-w-0">
-                  <ClubHomeCard club={myClub} />
                 </div>
               ) : null}
               <NytTopPicks />

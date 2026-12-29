@@ -129,6 +129,14 @@ async function snapshotFirstPage(
   const clone = section.cloneNode(true) as HTMLElement;
   clone.style.width = `${rect.width}px`;
   clone.style.height = `${rect.height}px`;
+  // A picture has no sheet above or below it to be separate from.
+  clone.style.animation = "none";
+  clone.style.borderRadius = "0";
+  clone.style.boxShadow = "none";
+  // Set on the app shell, which the clone is about to leave. Without it the
+  // lines wrap differently from the page they were measured for.
+  const measure = getComputedStyle(section).getPropertyValue("--gist-measure");
+  if (measure) clone.style.setProperty("--gist-measure", measure);
   clone.querySelectorAll(".rq-page-turn").forEach((el) => {
     el.classList.remove("rq-page-turn");
   });

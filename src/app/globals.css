@@ -9,6 +9,8 @@
    - compact (width ≤ height): mobile top/bottom nav + feed broadcasts */
 @custom-variant layout-compact (@media (max-aspect-ratio: 1/1));
 @custom-variant layout-wide (@media (min-aspect-ratio: 10001/10000));
+/* A laptop window with little height to spare. */
+@custom-variant layout-short (@media (min-aspect-ratio: 10001/10000) and (max-height: 52rem));
 
 :root {
   /* Height of the compact (phone / portrait) top bar. The sticky Explore
@@ -284,25 +286,6 @@ h1,
   to {
     opacity: 1;
     transform: translateY(0) scale(1);
-  }
-}
-
-.animate-marquee {
-  animation-name: rq-marquee;
-  animation-timing-function: linear;
-  animation-iteration-count: infinite;
-}
-.animate-marquee:hover {
-  animation-play-state: paused;
-}
-
-@keyframes rq-marquee {
-  from {
-    transform: translateX(0);
-  }
-  to {
-    /* shelf has its items duplicated, so -50% completes one logical loop */
-    transform: translateX(-50%);
   }
 }
 
@@ -757,166 +740,22 @@ h1,
 }
 
 /* ───────────────────────────────────────────────────────────────────────────
-   Explore hero + page polish: aurora backdrop, self-flipping 3D book,
-   rotating gradient words, conic-halo search, drifting sparks, scroll
-   reveals, and a hover "shine" sweep for cards.
+   Explore header + page polish: search bar, mood atmosphere, scroll reveals,
+   and a hover "shine" sweep for cards.
    ─────────────────────────────────────────────────────────────────────────── */
 .rq-hero {
   position: relative;
   isolation: isolate;
 }
 
-/* Soft aurora wash behind the hero. Blurred radial blobs that drift very
-   slowly — decorative only, so pointer-events off and behind content. */
-.rq-hero-aurora {
-  position: absolute;
-  inset: -28% -8%;
-  z-index: -1;
-  pointer-events: none;
-  filter: blur(52px);
-  opacity: 0.5;
-}
-.dark .rq-hero-aurora {
-  opacity: 0.36;
-}
-.rq-hero-aurora span {
-  position: absolute;
-  border-radius: 50%;
-  will-change: transform;
-}
-.rq-hero-aurora span:nth-child(1) {
-  top: 4%;
-  left: -6%;
-  width: 46%;
-  height: 66%;
-  background: radial-gradient(
-    closest-side,
-    color-mix(in srgb, var(--brand-1) 62%, transparent),
-    transparent 72%
-  );
-  animation: rq-blob-a 17s ease-in-out infinite alternate;
-}
-.rq-hero-aurora span:nth-child(2) {
-  top: -8%;
-  right: -4%;
-  width: 42%;
-  height: 58%;
-  background: radial-gradient(
-    closest-side,
-    color-mix(in srgb, var(--brand-amber) 50%, transparent),
-    transparent 72%
-  );
-  animation: rq-blob-b 21s ease-in-out infinite alternate;
-}
-.rq-hero-aurora span:nth-child(3) {
-  bottom: -14%;
-  left: 28%;
-  width: 46%;
-  height: 58%;
-  background: radial-gradient(
-    closest-side,
-    color-mix(in srgb, var(--brand-mint) 44%, transparent),
-    transparent 72%
-  );
-  animation: rq-blob-c 25s ease-in-out infinite alternate;
-}
-@keyframes rq-blob-a {
-  to {
-    transform: translate3d(12%, 14%, 0) scale(1.12);
-  }
-}
-@keyframes rq-blob-b {
-  to {
-    transform: translate3d(-10%, 18%, 0) scale(1.18);
-  }
-}
-@keyframes rq-blob-c {
-  to {
-    transform: translate3d(-14%, -10%, 0) scale(1.08);
-  }
+/* The base h1 rule sets the display serif; this heading is a quiet lead-in to
+   the search bar, so it stays in the UI sans. */
+.rq-hero-title {
+  font-family: var(--font-sans);
+  font-weight: 600;
+  letter-spacing: -0.028em;
 }
 
-/* Staggered hero entrance (element starts hidden, slides in; inline
-   animation-delay controls the stagger). */
-.rq-enter {
-  opacity: 0;
-  animation: rq-slide 640ms cubic-bezier(0.23, 1, 0.32, 1) forwards;
-}
-
-/* Rotating word carousel inside the headline. All words stack in one grid
-   cell; each fades/rises through on a shared 12.5s cycle (5 words × 2.5s,
-   offset via --d). Gradient-clipped text, alternating palettes. */
-.rq-hero-words {
-  position: relative;
-  display: inline-grid;
-  text-align: left;
-  vertical-align: baseline;
-}
-.rq-hero-words > span {
-  grid-area: 1 / 1;
-  opacity: 0;
-  transform: translateY(0.55em);
-  animation: rq-word-cycle 12.5s ease-in-out infinite;
-  animation-delay: var(--d, 0s);
-  background-image: var(--gradient-brand);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  padding-bottom: 0.08em; /* keep descenders unclipped */
-  will-change: transform, opacity;
-}
-.rq-hero-words > span:nth-child(2),
-.rq-hero-words > span:nth-child(5) {
-  background-image: var(--gradient-warm);
-}
-.rq-hero-words > span:nth-child(3) {
-  background-image: var(--gradient-cool);
-}
-@keyframes rq-word-cycle {
-  0% {
-    opacity: 0;
-    transform: translateY(0.55em);
-  }
-  3.5%,
-  17% {
-    opacity: 1;
-    transform: translateY(0);
-  }
-  21%,
-  100% {
-    opacity: 0;
-    transform: translateY(-0.5em);
-  }
-}
-
-/* Hand-drawn squiggle under the rotating word — the stroke draws itself in. */
-.rq-hero-squiggle {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -0.16em;
-  width: 100%;
-  height: 0.3em;
-  overflow: visible;
-  pointer-events: none;
-}
-.rq-hero-squiggle path {
-  stroke-dasharray: 260;
-  stroke-dashoffset: 260;
-  animation: rq-draw 1.5s cubic-bezier(0.6, 0, 0.3, 1) 0.55s forwards;
-}
-@keyframes rq-draw {
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
-/* Search field. The animated gradient border is a big conic-gradient square
-   slowly rotating behind the pill, clipped by `overflow: hidden` to the
-   1.5px frame left around the solid inner field — a plain transform
-   animation, so no @property/houdini dependency. Idle it reads as a soft
-   pastel ring; focusing saturates the ring, lifts the pill, and blooms a
-   brand-tinted glow (box-shadows are not clipped by overflow). */
 /* Sticky Explore search dock — sits under the compact top bar (or at the top
    on wide) and tightens into a frosted strip once the hero has scrolled away. */
 /* The compact top bar and the docked search share one frosted recipe so that
@@ -931,20 +770,377 @@ h1,
   background: color-mix(in srgb, var(--bg) 82%, transparent);
 }
 
+/* ── Liquid glass navigation ───────────────────────────────────────────────
+   Shared by the sidebar and the phone bottom bar. `.rq-lens` is the dense drop
+   of glass behind the current item, `.rq-glass-item` carries the hover film,
+   and `.rq-glass-bar` is the thin glass of the floating bottom bar. */
+:root {
+  --glass-bar: color-mix(in srgb, var(--card) 66%, transparent);
+  --glass-edge: color-mix(in srgb, var(--fg) 10%, transparent);
+  --glass-shine: rgba(255, 255, 255, 0.95);
+  --glass-lens: color-mix(in srgb, var(--brand-1) 9%, rgba(15, 23, 42, 0.07));
+  --glass-depth: rgba(15, 23, 42, 0.13);
+  --glass-drop: rgba(15, 23, 42, 0.16);
+}
+.dark {
+  --glass-bar: color-mix(in srgb, var(--card) 62%, transparent);
+  --glass-edge: rgba(255, 255, 255, 0.11);
+  --glass-shine: rgba(255, 255, 255, 0.34);
+  --glass-lens: color-mix(in srgb, var(--brand-1) 12%, rgba(255, 255, 255, 0.1));
+  --glass-depth: rgba(0, 0, 0, 0.42);
+  --glass-drop: rgba(0, 0, 0, 0.5);
+}
+
+.rq-glass-bar {
+  background: var(--glass-bar);
+  border: 1px solid var(--glass-edge);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--glass-shine) 60%, transparent),
+    0 14px 34px -14px var(--glass-drop);
+  backdrop-filter: blur(22px) saturate(1.8);
+  -webkit-backdrop-filter: blur(22px) saturate(1.8);
+}
+/* Over a gist: a thin sheet of liquid. Little tint and a light blur, so the
+   next cover's colours and words move behind it. */
+.rq-glass-bar--clear {
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--glass-shine) 34%, transparent),
+      transparent 42%
+    ),
+    color-mix(in srgb, var(--card) 22%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--glass-shine) 80%, transparent),
+    inset 0 -10px 18px -14px color-mix(in srgb, var(--glass-shine) 70%, transparent),
+    0 14px 34px -14px var(--glass-drop);
+  backdrop-filter: blur(7px) saturate(1.9);
+  -webkit-backdrop-filter: blur(7px) saturate(1.9);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .rq-glass-bar {
+    background: var(--card);
+  }
+}
+
+.rq-lens {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  transition:
+    transform 460ms cubic-bezier(0.32, 1.16, 0.45, 1),
+    opacity 200ms ease;
+}
+.rq-lens[data-hidden] {
+  opacity: 0;
+}
+/* Sidebar: one row tall, rows 0.25rem apart. */
+.rq-lens--y {
+  width: 100%;
+  height: var(--side-row);
+  transform: translateY(calc(var(--i) * (var(--side-row) + 0.25rem)));
+}
+/* Bottom bar: four equal tabs. */
+.rq-lens--x {
+  width: 25%;
+  height: 100%;
+  transform: translateX(calc(var(--i) * 100%));
+}
+.rq-lens-body {
+  position: absolute;
+  inset: 0;
+  border-radius: 26px;
+  /* A top-lit body with a pool of brand colour settled at the bottom. */
+  background:
+    radial-gradient(
+      70% 60% at 50% 112%,
+      color-mix(in srgb, var(--brand-1) 32%, transparent),
+      transparent 100%
+    ),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--glass-shine) 26%, transparent),
+      transparent 48%
+    ),
+    var(--glass-lens);
+  box-shadow:
+    inset 0 0 0 1px var(--glass-edge),
+    inset 0 1px 1px var(--glass-shine),
+    inset 0 -7px 12px -7px var(--glass-depth),
+    0 5px 12px -7px var(--glass-drop);
+}
+.rq-lens--y .rq-lens-body {
+  animation: rq-lens-y 460ms ease-out;
+}
+.rq-lens--x .rq-lens-body {
+  animation: rq-lens-x 460ms ease-out;
+}
+/* The drop stretches along its travel, then settles. */
+@keyframes rq-lens-y {
+  35% {
+    transform: scale(0.95, 1.16);
+  }
+  72% {
+    transform: scale(1.015, 0.97);
+  }
+}
+@keyframes rq-lens-x {
+  35% {
+    transform: scale(1.16, 0.9);
+  }
+  72% {
+    transform: scale(0.97, 1.02);
+  }
+}
+
+.rq-glass-item {
+  position: relative;
+  isolation: isolate;
+  color: var(--muted);
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    color 180ms ease,
+    transform 180ms ease;
+}
+.rq-glass-item[aria-current] {
+  color: var(--fg);
+}
+.rq-glass-item:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.rq-glass-item:active {
+  transform: scale(0.96);
+}
+.rq-glass-icon {
+  transition: transform 320ms cubic-bezier(0.34, 1.5, 0.5, 1);
+}
+/* Hover film: a thinner sheet of the same glass, lit under the pointer. */
+.rq-glass-item::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  opacity: 0;
+  transform: scale(0.94);
+  background:
+    radial-gradient(
+      76px circle at var(--sheen-x, 50%) var(--sheen-y, 50%),
+      color-mix(in srgb, var(--brand-1) 13%, transparent),
+      transparent 100%
+    ),
+    color-mix(in srgb, var(--fg) 4%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--glass-edge) 55%, transparent);
+  transition:
+    opacity 200ms ease,
+    transform 320ms cubic-bezier(0.34, 1.4, 0.5, 1);
+}
+/* The lens already supplies the current item's body; it only gets the light. */
+.rq-glass-item[aria-current]::before {
+  background: radial-gradient(
+    76px circle at var(--sheen-x, 50%) var(--sheen-y, 50%),
+    color-mix(in srgb, var(--brand-1) 20%, transparent),
+    transparent 100%
+  );
+  box-shadow: none;
+}
+/* Real pointers only, so a tap never leaves a stuck hover on phones. */
+@media (hover: hover) and (pointer: fine) {
+  .rq-glass-item:hover {
+    color: var(--fg);
+  }
+  .rq-glass-item:hover::before {
+    opacity: 1;
+    transform: none;
+  }
+  .rq-glass-item:hover .rq-glass-icon {
+    transform: scale(1.1);
+  }
+}
+
+/* ── Wide shell: side columns and the collapsible sidebar ────────────────── */
+@property --read {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+.rq-shell {
+  --side-w: 11.5rem;
+  --side-row: 3rem;
+  /* The sidebar's own column. Equal to the right one until it is collapsed. */
+  --left-w: var(--side-w);
+  --page-max: 56rem;
+}
+/* Exactly wide enough to centre the icons where the open sidebar has them. */
+html[data-nav-dock] .rq-shell {
+  --left-w: 4.25rem;
+  --page-max: 68rem;
+  --gist-measure: 82ch;
+}
+@media (min-width: 1024px) {
+  .rq-shell {
+    --side-w: 13.75rem;
+  }
+}
+@media (min-width: 1280px) {
+  .rq-shell {
+    --side-w: 15rem;
+  }
+}
+@media (min-aspect-ratio: 10001/10000) {
+  .rq-shell {
+    grid-template-columns: var(--left-w) minmax(0, 1fr) var(--side-w);
+    transition: grid-template-columns 420ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .rq-main {
+    max-width: var(--page-max);
+  }
+}
+/* A short window can't hold full-height rows with nothing to scroll. */
+@media (max-height: 36rem) {
+  html[data-nav-dock] .rq-shell {
+    --side-row: 2rem;
+  }
+}
+/* Collapsed readers get the server's open sidebar for a moment on a refresh,
+   until React catches up. Keep that moment blank. */
+html[data-nav-dock] .rq-sidebar:not([data-docked]) {
+  visibility: hidden;
+}
+/* Already gone, so they don't fade out over the page once React does. */
+html[data-nav-dock] .rq-sidebar:not([data-docked]) .rq-side-label {
+  opacity: 0;
+  transition: none;
+}
+
+/* Collapsing only takes the words away; every icon stays where it was. */
+.rq-side-label {
+  white-space: nowrap;
+  transition: opacity 220ms ease 120ms;
+}
+.rq-sidebar[data-docked] .rq-side-label {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 110ms ease;
+}
+.rq-side-swap {
+  animation: rq-side-swap 320ms ease-out 80ms both;
+}
+@keyframes rq-side-swap {
+  from {
+    opacity: 0;
+  }
+}
+.rq-side-foot {
+  min-height: 5.8rem;
+}
+@media (max-height: 36rem) {
+  .rq-side-foot {
+    min-height: 0;
+  }
+}
+
+/* The swell. use-dock-swell.ts writes --m (scale) and --dy (step aside). */
+.rq-sidebar[data-docked] .rq-side-item {
+  translate: 0 var(--dy, 0px);
+  transition: translate 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.rq-sidebar[data-docked] .rq-dock-scale,
+.rq-sidebar[data-docked] .rq-lens-body {
+  scale: var(--m, 1);
+  transform-origin: 0 50%;
+  transition:
+    scale 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    translate 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 180ms ease,
+    background-color 180ms ease;
+}
+.rq-sidebar[data-docked] .rq-lens-body {
+  translate: 0 var(--dy, 0px);
+  border-radius: 18px;
+}
+.rq-sidebar[data-docked] .rq-glass-item {
+  border-radius: 18px;
+}
+/* The swell already does this job. */
+.rq-sidebar[data-docked] .rq-glass-item:hover .rq-glass-icon {
+  transform: none;
+}
+/* Quick while the pointer is on it, easy on the way back down. */
+.rq-sidebar[data-docked][data-live] :is(.rq-side-item, .rq-dock-scale, .rq-lens-body) {
+  transition-duration: 110ms;
+  transition-timing-function: ease-out;
+}
+.rq-dock-label {
+  position: absolute;
+  top: 50%;
+  left: 5.6rem;
+  z-index: 1;
+  padding: 0.4rem 0.75rem;
+  border-radius: 999px;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg);
+  background: var(--card);
+  box-shadow:
+    inset 0 0 0 1px var(--glass-edge),
+    0 10px 24px -12px var(--glass-drop);
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-6px, -50%) scale(0.94);
+  transform-origin: 0 50%;
+  transition:
+    opacity 130ms ease,
+    transform 220ms cubic-bezier(0.34, 1.4, 0.5, 1);
+}
+.rq-side-item:has(:focus-visible) > .rq-dock-label {
+  opacity: 1;
+  transform: translate(0, -50%);
+}
+@media (hover: hover) and (pointer: fine) {
+  .rq-side-item:hover > .rq-dock-label {
+    opacity: 1;
+    transform: translate(0, -50%);
+  }
+}
+/* Its own menu is open right there; the name would sit on top of it. */
+.rq-side-item:has([aria-expanded="true"]) > .rq-dock-label {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rq-shell {
+    transition: none;
+  }
+  .rq-side-swap {
+    animation: none;
+  }
+}
+
 /* Home reel — one book per screen, swipe up for the next.
    The height subtracts the chrome the app shell reserves around `main`: the
    compact top bar plus `--bottomnav-h`, or just the `pb-8` on wide layouts.
    Getting this wrong leaves a second scrollbar and the snap points land
    mid-card. */
+.rq-sheet {
+  display: none;
+}
 .rq-reel-frame {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  height: calc(100dvh - var(--topbar-h) - var(--bottomnav-h));
+  /* Phones: on down behind the floating bottom bar, where the next gist waits.
+     The margin gives back what `main` keeps clear for that bar. */
+  height: calc(100dvh - var(--topbar-h));
+  margin-bottom: calc(var(--bottomnav-h) * -1);
 }
 .rq-reel {
-  /* Phone: one title line. Wide: compact header + a single blurred line. */
-  --rq-reel-peek: 2.85rem;
+  /* How much of the next gist shows. Phone: the strip behind the bottom bar.
+     Wide: its header and a single blurred line. */
+  --rq-reel-peek: var(--bottomnav-h);
   height: calc(100dvh - var(--topbar-h) - var(--bottomnav-h));
   overflow-y: auto;
   overscroll-behavior-y: contain;
@@ -964,9 +1160,10 @@ h1,
   .rq-reel-frame,
   .rq-reel {
     height: calc(100dvh - 2rem);
+    margin-bottom: 0;
   }
   .rq-reel {
-    --rq-reel-peek: 5.5rem;
+    --rq-reel-peek: 6rem;
   }
   .rq-reel-frame > .rq-reel {
     height: auto;
@@ -976,19 +1173,59 @@ h1,
 .rq-reel-slide {
   height: calc(100% - var(--rq-reel-peek));
 }
+/* Nothing waits below the last one, but on a phone the bar still covers it. */
 .rq-reel-slide--last {
-  height: 100%;
+  margin-bottom: var(--rq-reel-peek);
 }
-.rq-reel-slide + .rq-reel-slide {
-  box-shadow: 0 -1px 0 color-mix(in srgb, var(--fg) 8%, transparent);
+@media (min-aspect-ratio: 10001/10000) {
+  .rq-reel-slide--last {
+    height: 100%;
+    margin-bottom: 0;
+  }
 }
 
-.rq-reel-item {
-  height: 100%;
+.rq-reel-frame > .rq-reel > * {
   scroll-snap-align: start;
   /* Without `always`, a fast flick can sail past two or three books at once
      and the reader never sees what they skipped. */
   scroll-snap-stop: always;
+}
+
+/* Every gist is its own sheet of paper, laid over the one before it. */
+.rq-reel-item {
+  height: 100%;
+  border-radius: var(--sheet-r, 24px) var(--sheet-r, 24px) 0 0;
+  background: var(--bg);
+}
+.rq-reel-slide + .rq-reel-slide > .rq-reel-item {
+  box-shadow:
+    0 -1px 0 color-mix(in srgb, var(--fg) 9%, transparent),
+    0 -14px 30px -10px rgba(15, 23, 42, 0.2);
+}
+.dark .rq-reel-slide + .rq-reel-slide > .rq-reel-item {
+  box-shadow:
+    0 -1px 0 color-mix(in srgb, var(--fg) 16%, transparent),
+    0 -16px 34px -8px rgba(0, 0, 0, 0.75);
+}
+/* Swiping up, the open gist sinks back while the next slides over it. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .rq-reel-slide > .rq-reel-item {
+      animation: rq-reel-sink linear both;
+      animation-timeline: view(block);
+      animation-range: exit 0% exit 100%;
+    }
+  }
+}
+@keyframes rq-reel-sink {
+  from {
+    transform: none;
+    opacity: 1;
+  }
+  to {
+    transform: translateY(38%) scale(0.9);
+    opacity: 0.45;
+  }
 }
 
 /* The reel has no card chrome on purpose — the text is the interface. This
@@ -998,6 +1235,11 @@ h1,
   position: absolute;
   inset: 0;
   background: color-mix(in srgb, var(--bg) 82%, transparent);
+  transition: opacity 700ms ease;
+}
+/* The one waiting wears its cover's colours, which drain to paper as it opens. */
+.rq-reel-item--next .rq-reel-scrim {
+  opacity: 0.45;
 }
 
 /* Long-form type for the reel. Same reading serif as the daily quest, sized a
@@ -1041,21 +1283,11 @@ h1,
   font-weight: 700;
 }
 
-/* Peeking next book: one frosted line on phones; header stays sharp on
-   wide layouts and only the opening line is blurred. */
-.rq-reel-item--peeking header {
-  filter: blur(4px);
-  opacity: 0.75;
-}
+/* Peeking next book, wide layouts only: its header stays sharp and just the
+   opening line is blurred. */
 .rq-reel-item--peeking .rq-reel-prose:not([aria-hidden]) {
   filter: blur(5px);
   opacity: 0.65;
-}
-@media (min-aspect-ratio: 10001/10000) {
-  .rq-reel-item--peeking header {
-    filter: none;
-    opacity: 1;
-  }
 }
 
 /* Cover art bled behind the card. Blurring a scaled-up copy of the jacket is
@@ -1073,8 +1305,6 @@ h1,
 
 /* Page turns inside a reel card. Short on purpose — this fires on every arrow
    press, so anything longer reads as lag rather than polish. */
-/* Wide layouts change gist pages with a quick fade; the page curl below is
-   the phone layout's. */
 @keyframes rq-page-turn {
   from {
     opacity: 0;
@@ -1091,6 +1321,42 @@ h1,
 @media (prefers-reduced-motion: reduce) {
   .rq-page-turn {
     animation: none;
+  }
+}
+
+/* A button's name, under it on hover. Touch has no hover, so it stays away. */
+.rq-tip-host {
+  position: relative;
+}
+.rq-tip {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 4px;
+  z-index: 30;
+  padding: 0.35rem 0.6rem;
+  border-radius: 8px;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--bg);
+  background: color-mix(in srgb, var(--fg) 90%, transparent);
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-3px);
+  transition:
+    opacity 130ms ease,
+    transform 130ms ease;
+}
+.rq-tip-host:focus-visible > .rq-tip {
+  opacity: 1;
+  transform: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .rq-tip-host:hover > .rq-tip {
+    opacity: 1;
+    transform: none;
+    transition-delay: 200ms;
   }
 }
 
@@ -1143,94 +1409,6 @@ h1,
   .rq-edge-tab--nudge svg {
     animation: none;
   }
-}
-
-/* Gist page turn. At rest the text sits straight on the cover wash; only
-   while a page is being turned does it become a sheet of paper, hinged at
-   the left spine. ReelCard drives --leaf-angle (0 → -180deg), --leaf-lift
-   (0 flat … 1 upright) and --leaf-fade per frame. */
-.rq-leaf-turn {
-  --leaf-angle: 0deg;
-  --leaf-lift: 0;
-  --leaf-fade: 1;
-  --leaf-pad-x: 14px;
-  --leaf-pad-y: 10px;
-  --leaf-paper: color-mix(in srgb, var(--card) 93%, var(--brand-amber) 7%);
-  position: absolute;
-  inset: 0;
-  z-index: 5;
-  pointer-events: none;
-  perspective: 2200px;
-}
-.dark .rq-leaf-turn {
-  --leaf-paper: color-mix(in srgb, var(--card) 94%, var(--brand-amber) 6%);
-}
-.rq-leaf-under {
-  position: absolute;
-  inset: 0;
-}
-/* Shadow the lifting leaf throws across the page underneath. */
-.rq-leaf-under::after {
-  content: "";
-  position: absolute;
-  inset: calc(var(--leaf-pad-y) * -1) calc(var(--leaf-pad-x) * -1);
-  background: linear-gradient(
-    to right,
-    rgba(0, 0, 0, 0.28),
-    rgba(0, 0, 0, 0.08) 45%,
-    transparent 80%
-  );
-  opacity: calc(var(--leaf-lift) * 0.55);
-}
-.rq-leaf {
-  position: absolute;
-  inset: calc(var(--leaf-pad-y) * -1) calc(var(--leaf-pad-x) * -1);
-  transform-origin: left center;
-  transform: rotateY(var(--leaf-angle));
-  transform-style: preserve-3d;
-  opacity: var(--leaf-fade);
-  will-change: transform;
-}
-.rq-leaf-face,
-.rq-leaf-back {
-  position: absolute;
-  inset: 0;
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
-  border-radius: 3px 12px 12px 3px;
-  background: var(--leaf-paper);
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--fg) 7%, transparent),
-    calc(var(--leaf-lift) * -14px) 6px calc(8px + var(--leaf-lift) * 34px)
-      rgba(0, 0, 0, calc(0.12 + var(--leaf-lift) * 0.28));
-  overflow: hidden;
-}
-.rq-leaf-face {
-  padding: var(--leaf-pad-y) var(--leaf-pad-x);
-}
-/* Spine crease plus the curl catching light near the free edge. */
-.rq-leaf-face::after,
-.rq-leaf-back::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background:
-    linear-gradient(to right, rgba(0, 0, 0, 0.14), transparent 7%),
-    linear-gradient(
-      to left,
-      rgba(0, 0, 0, 0.22),
-      rgba(255, 255, 255, 0.18) 9%,
-      transparent 34%
-    );
-  opacity: calc(0.35 + var(--leaf-lift) * 0.65);
-}
-.rq-leaf-back {
-  transform: rotateY(180deg);
-  background: color-mix(in srgb, var(--leaf-paper) 92%, var(--fg) 8%);
-}
-.rq-leaf-back::after {
-  transform: scaleX(-1);
 }
 
 /* One-shot peek after the first cards land: lift the stack just enough
@@ -1297,124 +1475,34 @@ h1,
 .dark .rq-search-dock--stuck {
   box-shadow: 0 12px 32px -20px rgba(0, 0, 0, 0.65);
 }
-.rq-search--stuck:focus-within {
-  transform: none;
-  box-shadow: var(--shadow-soft);
-}
-
+/* Search bar. "Recommend me" swaps it for a prompt box on the same surface. */
 .rq-search {
-  position: relative;
-  border-radius: 9999px;
-  padding: 1.5px;
-  overflow: hidden;
-  background: var(--border);
-  box-shadow: var(--shadow-soft);
+  border: 1px solid color-mix(in srgb, var(--fg) 14%, var(--border));
+  border-radius: 16px;
+  background: var(--card);
   transition:
-    transform 320ms cubic-bezier(0.23, 1, 0.32, 1),
-    box-shadow 320ms ease;
+    border-color 160ms ease,
+    box-shadow 160ms ease;
 }
-.rq-search::before {
-  content: "";
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 130%;
-  aspect-ratio: 1;
-  transform: translate(-50%, -50%) rotate(0deg);
-  background: conic-gradient(
-    from 0deg,
-    var(--brand-3),
-    var(--brand-1),
-    var(--brand-mint),
-    var(--brand-amber),
-    var(--brand-coral),
-    var(--brand-3)
-  );
-  animation: rq-spin-slow 9s linear infinite;
-  opacity: 0.55;
-  transition: opacity 320ms ease;
-  will-change: transform;
-}
-.dark .rq-search::before {
-  opacity: 0.45;
+.rq-search:hover {
+  border-color: color-mix(in srgb, var(--fg) 24%, var(--border));
 }
 .rq-search:focus-within {
-  transform: translateY(-1px);
-  box-shadow:
-    0 18px 44px -16px color-mix(in srgb, var(--brand-1) 55%, transparent),
-    var(--shadow-soft);
-}
-.rq-search:focus-within::before {
-  opacity: 1;
-}
-@keyframes rq-spin-slow {
-  to {
-    transform: translate(-50%, -50%) rotate(360deg);
-  }
+  border-color: var(--brand-1);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-1) 18%, transparent);
 }
 
-/* ── "Recommend me": describe a vibe, get AI picks ─────────────────────────
-   The prompt box reuses the search pill's rotating conic ring, opened up into
-   a rounded card so a whole sentence has room to breathe. */
 .rq-vibe-box {
-  position: relative;
-  border-radius: 24px;
-  padding: 1.5px;
-  overflow: hidden;
-  background: var(--border);
-  box-shadow: var(--shadow-soft);
-  animation: rq-vibe-open 320ms cubic-bezier(0.23, 1, 0.32, 1) both;
-}
-.rq-vibe-box::before {
-  content: "";
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 160%;
-  aspect-ratio: 1;
-  transform: translate(-50%, -50%) rotate(0deg);
-  background: conic-gradient(
-    from 0deg,
-    var(--brand-3),
-    var(--brand-1),
-    var(--brand-mint),
-    var(--brand-amber),
-    var(--brand-coral),
-    var(--brand-3)
-  );
-  animation: rq-spin-slow 9s linear infinite;
-  opacity: 0.75;
-  will-change: transform;
-}
-.rq-vibe-box:focus-within {
-  box-shadow:
-    0 20px 48px -18px color-mix(in srgb, var(--brand-1) 55%, transparent),
-    var(--shadow-soft);
+  animation: rq-vibe-open 200ms cubic-bezier(0.23, 1, 0.32, 1) both;
 }
 @keyframes rq-vibe-open {
   from {
     opacity: 0;
-    transform: translateY(-6px) scale(0.985);
+    transform: translateY(-4px);
   }
   to {
     opacity: 1;
     transform: none;
-  }
-}
-
-/* Sparkle on the idle "Describe a vibe" tab, hinting it does something. */
-.rq-vibe-sparkle {
-  animation: rq-vibe-twinkle 2.4s ease-in-out infinite;
-}
-@keyframes rq-vibe-twinkle {
-  0%,
-  100% {
-    opacity: 1;
-    transform: scale(1) rotate(0deg);
-  }
-  45% {
-    opacity: 0.75;
-    transform: scale(1.16) rotate(14deg);
   }
 }
 
@@ -1436,192 +1524,11 @@ h1,
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .rq-vibe-box::before,
-  .rq-vibe-sparkle {
-    animation: none !important;
-  }
   .rq-vibe-box,
   .rq-vibe-results,
   .rq-vibe-card {
     animation: none !important;
   }
-}
-
-/* Drifting sparks — tiny stars / book glyphs that float up and fade. */
-/* ── Floating 3D book. An open book, gently bobbing, whose leaves flip
-   themselves forever. Pure CSS transforms — no images. ── */
-.rq-book3d {
-  --paper: #fbf7ec;
-  --paper-edge: #e9e1cd;
-  --ink: rgba(74, 63, 48, 0.3);
-  position: relative;
-  width: 190px;
-  height: 138px;
-  perspective: 1100px;
-}
-/* Dark mode: keep the pages a warm lamplit cream (instead of vanishing into
-   the background) and float the book on a soft amber reading-lamp glow. */
-.dark .rq-book3d {
-  --paper: #ecdfc0;
-  --paper-edge: #c8b48b;
-  --ink: rgba(96, 78, 52, 0.4);
-}
-.rq-book3d::before {
-  content: "";
-  position: absolute;
-  inset: -22% -16%;
-  border-radius: 50%;
-  background: radial-gradient(
-    closest-side,
-    color-mix(in srgb, var(--brand-amber) 30%, transparent),
-    color-mix(in srgb, var(--brand-1) 10%, transparent) 55%,
-    transparent 75%
-  );
-  filter: blur(16px);
-  opacity: 0;
-  pointer-events: none;
-}
-.dark .rq-book3d::before {
-  opacity: 1;
-  animation: rq-book-glow 6.5s ease-in-out infinite;
-}
-@keyframes rq-book-glow {
-  0%,
-  100% {
-    opacity: 0.65;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-@media (min-width: 1024px) {
-  .rq-book3d {
-    width: 230px;
-    height: 166px;
-  }
-}
-.rq-book3d-tilt {
-  position: absolute;
-  inset: 0;
-  transform-style: preserve-3d;
-  animation: rq-book-bob 6.5s ease-in-out infinite;
-}
-@keyframes rq-book-bob {
-  0%,
-  100% {
-    transform: rotateX(38deg) rotateZ(-7deg) translateY(0);
-  }
-  50% {
-    transform: rotateX(38deg) rotateZ(-7deg) translateY(-9px);
-  }
-}
-.rq-book3d-page {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 50%;
-  background: linear-gradient(105deg, var(--paper), var(--paper-edge));
-}
-.rq-book3d-page--left {
-  left: 0;
-  border-radius: 12px 2px 2px 12px;
-  box-shadow: inset -14px 0 18px -14px rgba(0, 0, 0, 0.35);
-}
-.rq-book3d-page--right {
-  right: 0;
-  border-radius: 2px 12px 12px 2px;
-  box-shadow: inset 14px 0 18px -14px rgba(0, 0, 0, 0.35);
-}
-/* Faint "printed text" lines on the resting pages. */
-.rq-book3d-page::after {
-  content: "";
-  position: absolute;
-  inset: 16% 14%;
-  background: repeating-linear-gradient(
-    to bottom,
-    var(--ink) 0 1.5px,
-    transparent 1.5px 9px
-  );
-  border-radius: 2px;
-  opacity: 0.75;
-}
-.rq-book3d-leaf {
-  position: absolute;
-  left: 50%;
-  top: 1.5%;
-  bottom: 1.5%;
-  width: calc(50% - 3px);
-  transform-origin: left center;
-  border-radius: 2px 10px 10px 2px;
-  background: linear-gradient(100deg, var(--paper) 20%, var(--paper-edge));
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
-  animation: rq-leaf-turn 8s cubic-bezier(0.55, 0.08, 0.35, 0.95) infinite;
-  animation-delay: var(--d, 0s);
-  will-change: transform, opacity;
-}
-@keyframes rq-leaf-turn {
-  0% {
-    transform: rotateY(-4deg);
-    opacity: 1;
-  }
-  26% {
-    transform: rotateY(-176deg);
-    opacity: 1;
-  }
-  31% {
-    transform: rotateY(-176deg);
-    opacity: 0;
-  }
-  92% {
-    transform: rotateY(-4deg);
-    opacity: 0;
-  }
-  100% {
-    transform: rotateY(-4deg);
-    opacity: 1;
-  }
-}
-.rq-book3d-shadow {
-  position: absolute;
-  left: 6%;
-  right: 6%;
-  bottom: -16px;
-  height: 22px;
-  border-radius: 50%;
-  background: radial-gradient(
-    closest-side,
-    rgba(15, 23, 42, 0.35),
-    transparent 72%
-  );
-  filter: blur(6px);
-  animation: rq-book-shadow 6.5s ease-in-out infinite;
-}
-.dark .rq-book3d-shadow {
-  background: radial-gradient(closest-side, rgba(0, 0, 0, 0.6), transparent 72%);
-}
-@keyframes rq-book-shadow {
-  0%,
-  100% {
-    transform: scaleX(1);
-    opacity: 0.7;
-  }
-  50% {
-    transform: scaleX(0.85);
-    opacity: 0.45;
-  }
-}
-
-/* Gradient hairline that closes the hero. */
-.rq-hero-rule {
-  height: 1px;
-  border: 0;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    color-mix(in srgb, var(--brand-1) 45%, var(--border)) 30%,
-    color-mix(in srgb, var(--brand-amber) 40%, var(--border)) 70%,
-    transparent
-  );
 }
 
 /* ── Mood atmosphere ───────────────────────────────────────────────────────
@@ -1632,7 +1539,8 @@ h1,
 
 .rq-atmos {
   position: absolute;
-  inset: -56px -8% -60px -8%;
+  /* The scene ends just above the search bar, so the bar never covers it. */
+  inset: -56px -8% -20px -8%;
   z-index: -1;
   pointer-events: none;
   overflow: hidden;
@@ -1703,13 +1611,538 @@ h1,
   mask-composite: intersect;
 }
 
-/* The aurora and the atmosphere both wash the same area — step the aurora
-   back so the weather reads clearly instead of the two fighting. */
-.rq-hero-aurora--muted {
-  opacity: 0.22;
+/* ── Mood light: the reader's mood as coloured light, never as a picture ──
+   Soft pools of colour glow along the top of the screen and fade out down the
+   page, and each mood's light moves its own way. The gist lies on top as a
+   solid sheet, so none of this is ever behind the words.
+   Everything here is scoped to `[data-mood-sky]` on the app shell. The share
+   image is rendered from a clone outside the shell, so it stays untouched. */
+.rq-light {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  animation: rq-light-in 1400ms ease-out both;
 }
-.dark .rq-hero-aurora--muted {
-  opacity: 0.16;
+@keyframes rq-light-in {
+  from {
+    opacity: 0;
+  }
+}
+/* The long tail: what is left of the colour on its way to the bottom edge. */
+.rq-light-tail {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--light-1) 16%, transparent) 0%,
+    color-mix(in srgb, var(--light-1) 8%, transparent) 34%,
+    transparent 100%
+  );
+}
+.rq-light-field {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 56dvh;
+  opacity: 0.62;
+  -webkit-mask-image: linear-gradient(
+    180deg,
+    #000 0%,
+    rgba(0, 0, 0, 0.8) 30%,
+    rgba(0, 0, 0, 0.28) 64%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    180deg,
+    #000 0%,
+    rgba(0, 0, 0, 0.8) 30%,
+    rgba(0, 0, 0, 0.28) 64%,
+    transparent 100%
+  );
+}
+.dark .rq-light-field {
+  opacity: 0.5;
+}
+/* Gradients rather than blurred shapes: just as soft, far cheaper to move. */
+.rq-light-pool {
+  position: absolute;
+  width: 78vw;
+  height: 74dvh;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--pool), transparent);
+  animation: rq-light-drift 26s ease-in-out infinite alternate;
+  will-change: transform;
+}
+.rq-light-pool:nth-child(1) {
+  --pool: var(--light-1);
+  top: -44dvh;
+  left: -22vw;
+}
+.rq-light-pool:nth-child(2) {
+  --pool: var(--light-2);
+  top: -50dvh;
+  left: 20vw;
+  animation-duration: 34s;
+  animation-direction: alternate-reverse;
+}
+.rq-light-pool:nth-child(3) {
+  --pool: var(--light-3);
+  top: -42dvh;
+  left: 52vw;
+  animation-duration: 30s;
+}
+@keyframes rq-light-drift {
+  from {
+    transform: translate3d(-5vw, -2dvh, 0) scale(0.94);
+  }
+  to {
+    transform: translate3d(6vw, 4dvh, 0) scale(1.1);
+  }
+}
+
+.rq-light-mark {
+  position: absolute;
+  top: var(--y);
+  left: var(--x);
+  opacity: var(--o);
+  animation-duration: var(--t);
+  animation-delay: var(--d);
+  animation-iteration-count: infinite;
+  animation-timing-function: linear;
+  will-change: transform;
+}
+/* Train: long exposures of light sliding past. */
+.rq-light-mark--streak {
+  left: 0;
+  width: calc(var(--size) * 1vw);
+  height: calc(var(--thin) * 1px);
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, #fff 6%, var(--tone) 34%, transparent);
+  box-shadow: 0 0 18px 1px color-mix(in srgb, var(--tone) 40%, transparent);
+  filter: blur(1px);
+  animation-name: rq-light-streak;
+}
+@keyframes rq-light-streak {
+  from {
+    transform: translate3d(100vw, 0, 0);
+  }
+  to {
+    transform: translate3d(-100%, 0, 0);
+  }
+}
+/* Rain: fine threads falling. */
+.rq-light-mark--rain {
+  top: 0;
+  width: calc(var(--thin) * 1px);
+  height: calc(var(--size) * 1dvh);
+  border-radius: 999px;
+  background: linear-gradient(0deg, var(--tone), transparent);
+  animation-name: rq-light-rain;
+}
+@keyframes rq-light-rain {
+  from {
+    transform: translate3d(0, -100%, 0);
+  }
+  to {
+    transform: translate3d(-3vw, 60dvh, 0);
+  }
+}
+/* Snow: out-of-focus points settling. */
+.rq-light-mark--snow {
+  top: 0;
+  width: calc(var(--size) * 1px);
+  height: calc(var(--size) * 1px);
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--tone), transparent);
+  animation-name: rq-light-snow;
+}
+@keyframes rq-light-snow {
+  from {
+    transform: translate3d(0, -100%, 0);
+  }
+  50% {
+    transform: translate3d(2.5vw, 28dvh, 0);
+  }
+  to {
+    transform: translate3d(-1vw, 58dvh, 0);
+  }
+}
+/* Lamp, café and rooftop: discs of light swelling and dimming in place. */
+.rq-light-mark--bokeh {
+  width: calc(var(--size) * 1px);
+  height: calc(var(--size) * 1px);
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--tone) 25%, transparent);
+  animation-name: rq-light-bokeh;
+  animation-timing-function: ease-in-out;
+  animation-direction: alternate;
+}
+@keyframes rq-light-bokeh {
+  from {
+    opacity: calc(var(--o) * 0.2);
+    transform: translate3d(0, 1.5dvh, 0) scale(0.86);
+  }
+  to {
+    opacity: var(--o);
+    transform: translate3d(1vw, -1.5dvh, 0) scale(1.08);
+  }
+}
+/* Forest and beach: slanted beams that sway. */
+.rq-light-mark--beam {
+  top: -8dvh;
+  width: calc(var(--size) * 1vw);
+  height: 70dvh;
+  transform-origin: 50% 0;
+  background: linear-gradient(90deg, transparent, var(--tone), transparent);
+  animation-name: rq-light-beam;
+  animation-timing-function: ease-in-out;
+  animation-direction: alternate;
+}
+@keyframes rq-light-beam {
+  from {
+    opacity: calc(var(--o) * 0.3);
+    transform: rotate(24deg) translate3d(-2vw, 0, 0);
+  }
+  to {
+    opacity: var(--o);
+    transform: rotate(17deg) translate3d(3vw, 0, 0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rq-light,
+  .rq-light-pool,
+  .rq-light-mark {
+    animation: none;
+  }
+  /* Moving marks are parked off screen; without motion they'd pile up. */
+  .rq-light-mark--streak,
+  .rq-light-mark--rain,
+  .rq-light-mark--snow {
+    display: none;
+  }
+  .rq-light-mark--beam {
+    transform: rotate(20deg);
+  }
+}
+
+/* The sidebar catches the glow as if through frosted glass: the blur melts
+   anything moving into plain colour before it gets near a label. */
+[data-mood-sky] .rq-sidebar {
+  background: color-mix(in srgb, var(--bg) 66%, transparent);
+  -webkit-backdrop-filter: blur(28px);
+  backdrop-filter: blur(28px);
+}
+
+/* The sheet. Solid behind every word on purpose; the mood lights its top edge
+   and it has no bottom edge at all, it just sinks into the light. The frame
+   holds the reel; `.rq-sheet` behind it draws the paper and its stack. */
+[data-mood-sky] .rq-reel-frame,
+[data-mood-sky] :not(.rq-reel-frame) > .rq-reel {
+  --sheet-gap: 1rem;
+  --sheet-r: 28px;
+  /* Scrims inside mix from --bg, so they match it. */
+  --bg: var(--card);
+  position: relative;
+  height: calc(100dvh - var(--topbar-h) - var(--bottomnav-h) - var(--sheet-gap));
+  /* Phones: out to both screen edges, over the shell's own gutters. */
+  margin: var(--sheet-gap) -0.75rem 0;
+}
+[data-mood-sky] .rq-reel-frame {
+  height: calc(100dvh - var(--topbar-h) - var(--sheet-gap));
+  margin-bottom: calc(var(--bottomnav-h) * -1);
+}
+[data-mood-sky] :not(.rq-reel-frame) > .rq-reel {
+  overflow-x: hidden;
+  border-radius: var(--sheet-r) var(--sheet-r) 0 0;
+  background: linear-gradient(180deg, var(--card) calc(100% - 5rem), transparent);
+}
+[data-mood-sky] .rq-reel-frame {
+  isolation: isolate;
+  transition: --read 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+[data-mood-sky] .rq-reel-frame > .rq-reel {
+  border-radius: var(--sheet-r) var(--sheet-r) 0 0;
+}
+[data-mood-sky] .rq-sheet {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  filter: drop-shadow(0 -4px 22px color-mix(in srgb, var(--light-1) 42%, transparent));
+}
+[data-mood-sky] :is(.rq-sheet-paper, .rq-sheet-page) {
+  --melt: calc(var(--bottomnav-h) + 0.5rem);
+  position: absolute;
+  inset: 0;
+  border-radius: var(--sheet-r) var(--sheet-r) 0 0;
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 8%, transparent);
+  -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - var(--melt)), transparent);
+  mask-image: linear-gradient(180deg, #000 calc(100% - var(--melt)), transparent);
+}
+[data-mood-sky] .rq-sheet-page {
+  background: color-mix(in srgb, var(--card) calc(100% - var(--n) * 5%), var(--light-1));
+}
+/* Phones have no room at the sides, so two sheets peek over the top instead. */
+[data-mood-sky] .rq-sheet-page--left {
+  inset: calc(var(--n) * -5px) calc(var(--n) * 13px) 50%;
+}
+[data-mood-sky] .rq-sheet-page--read,
+[data-mood-sky] .rq-sheet-page--read + .rq-sheet-page--left {
+  display: none;
+}
+/* A breath of the same light falling across the top of the sheet. */
+[data-mood-sky] .rq-reel-frame::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 1;
+  height: 30%;
+  border-radius: var(--sheet-r) var(--sheet-r) 0 0;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--light-1) 11%, transparent),
+    transparent
+  );
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--light-1) 55%, transparent);
+}
+/* The cover's own tint has to be gone before the paper starts to melt. */
+[data-mood-sky] .rq-reel-item > div:has(> .rq-reel-wash) {
+  -webkit-mask-image: linear-gradient(180deg, #000 70%, transparent);
+  mask-image: linear-gradient(180deg, #000 70%, transparent);
+}
+[data-mood-sky] .rq-reel-scrim {
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+}
+/* Right-rail tiles sit straight on the light too, so they go solid as well. */
+[data-mood-sky] > main ~ aside > section:not([style]) {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--fg) 7%, transparent);
+  background-color: var(--card);
+}
+@media (min-aspect-ratio: 10001/10000) {
+  [data-mood-sky] .rq-reel-frame,
+  [data-mood-sky] :not(.rq-reel-frame) > .rq-reel {
+    --sheet-gap: 1.75rem;
+    --sheet-r: 34px;
+    height: calc(100dvh - var(--sheet-gap));
+    margin-inline: 0;
+    margin-bottom: 0;
+  }
+  /* The sheet runs off the bottom of the window, so no gap is kept there. */
+  [data-mood-sky] > main {
+    padding-bottom: 0;
+  }
+  /* Leaves room for the page stack on either side. */
+  [data-mood-sky] .rq-reel-frame {
+    margin-inline: 14px;
+  }
+  [data-mood-sky] :is(.rq-sheet-paper, .rq-sheet-page) {
+    --melt: 5rem;
+  }
+  /* The next gist sinks away with the paper it is printed on. */
+  [data-mood-sky] .rq-reel-frame > .rq-reel {
+    -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 2.25rem), transparent);
+    mask-image: linear-gradient(180deg, #000 calc(100% - 2.25rem), transparent);
+  }
+  /* Pages under the sheet: unread ones fan out on the right and cross over to
+     the left as --read goes from 0 to 1. */
+  [data-mood-sky] :is(.rq-sheet-page--read, .rq-sheet-page--read + .rq-sheet-page--left, .rq-sheet-page--left) {
+    display: block;
+    inset: calc(var(--n) * 7px) 0 0;
+  }
+  [data-mood-sky] .rq-sheet-page--read {
+    transform: translateX(calc(var(--n) * -4.5px * var(--read)));
+  }
+  [data-mood-sky] .rq-sheet-page--left {
+    transform: translateX(calc(var(--n) * 4.5px * (1 - var(--read))));
+  }
+}
+
+/* One sheet of paper lying on the mood's light, with the pages under it just
+   showing: the gist reel's look for pages that simply scroll. Used by sign in,
+   sign up, About, Guidelines and Privacy. */
+.rq-paper {
+  --sheet-r: 28px;
+  position: relative;
+  isolation: isolate;
+  margin-top: 1rem;
+  filter: drop-shadow(
+    0 -4px 22px color-mix(in srgb, var(--light-1, transparent) 32%, transparent)
+  );
+}
+.rq-paper-sheet,
+.rq-paper::before,
+.rq-paper::after {
+  border-radius: var(--sheet-r) var(--sheet-r) 0 0;
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 8%, transparent);
+}
+.rq-paper::before,
+.rq-paper::after {
+  --n: 1;
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: calc(var(--n) * -5px) calc(var(--n) * 13px) 50%;
+  background: color-mix(in srgb, var(--card) calc(100% - var(--n) * 5%), var(--light-1, var(--fg)));
+}
+.rq-paper::before {
+  --n: 2;
+}
+/* Sign in and sign up. Phones: one sheet down to the bottom of the screen. */
+.rq-paper--book {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+}
+.rq-paper--book > .rq-paper-sheet {
+  display: flex;
+  flex: 1 0 auto;
+}
+/* Inside the app: out to both edges, and on down behind the bottom bar. */
+.rq-paper--page {
+  margin-inline: -0.75rem;
+  margin-bottom: calc(var(--bottomnav-h) * -1);
+}
+.rq-paper--page > .rq-paper-sheet {
+  min-height: calc(100dvh - var(--topbar-h) - 1rem);
+  padding-bottom: calc(var(--bottomnav-h) + 3rem);
+}
+@media (min-aspect-ratio: 10001/10000) {
+  .rq-paper {
+    --sheet-r: 34px;
+  }
+  .rq-paper::before,
+  .rq-paper::after {
+    inset: calc(var(--n) * 7px) calc(var(--n) * -4.5px) 0;
+  }
+  .rq-paper--page {
+    margin: 1.75rem 14px 0;
+  }
+  .rq-paper--page > .rq-paper-sheet {
+    min-height: calc(100dvh - 1.75rem);
+    padding-bottom: 5rem;
+  }
+  .rq-paper--book {
+    flex: 0 0 auto;
+    width: min(29rem, 100% - 3rem);
+    margin: auto;
+  }
+  .rq-paper--book > .rq-paper-sheet,
+  .rq-paper--book::before,
+  .rq-paper--book::after {
+    border-radius: var(--sheet-r);
+  }
+  .rq-paper--book::before,
+  .rq-paper--book::after {
+    bottom: calc(var(--n) * 7px);
+  }
+  /* The same height for both forms, so the book never resizes between them. */
+  .rq-paper--book > .rq-paper-sheet {
+    min-height: 43.5rem;
+  }
+}
+@media (min-aspect-ratio: 10001/10000) and (max-height: 52rem) {
+  .rq-paper--book > .rq-paper-sheet {
+    min-height: 40rem;
+  }
+}
+@media (min-aspect-ratio: 10001/10000) and (min-width: 56rem) {
+  .rq-paper--book {
+    width: min(60rem, 100% - 4rem);
+  }
+  .rq-paper--book > .rq-paper-sheet {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+}
+/* The left page: loose leaves, each hinged on the spine. */
+.rq-book-left {
+  display: none;
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--sheet-r) 0 0 var(--sheet-r);
+  border-right: 1px solid color-mix(in srgb, var(--fg) 8%, transparent);
+  perspective: 2200px;
+  perspective-origin: 100% 50%;
+}
+.rq-leaf {
+  position: absolute;
+  inset: 0;
+  transform-origin: 100% 50%;
+  /* The shadow that gathers where two pages meet. */
+  background:
+    linear-gradient(
+      270deg,
+      color-mix(in srgb, var(--fg) 9%, transparent),
+      color-mix(in srgb, var(--fg) 2%, transparent) 2.5rem,
+      transparent 5rem
+    ),
+    var(--card);
+}
+@media (min-aspect-ratio: 10001/10000) and (min-width: 56rem) {
+  .rq-book-left {
+    display: block;
+  }
+}
+/* Comes over from the right, upright at the spine, and settles flat. */
+.rq-leaf--turning {
+  animation: rq-leaf-turn 900ms cubic-bezier(0.3, 0.1, 0.2, 1) both;
+}
+.rq-leaf--turning::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(270deg, rgba(15, 23, 42, 0.28), rgba(15, 23, 42, 0.06));
+  opacity: 0;
+  animation: rq-leaf-shade 900ms ease-out;
+}
+@keyframes rq-leaf-turn {
+  from {
+    transform: rotateY(90deg);
+  }
+}
+@keyframes rq-leaf-shade {
+  from {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rq-leaf--turning,
+  .rq-leaf--turning::after {
+    animation: none;
+  }
+}
+
+/* Reading type for the information pages. */
+.rq-info-prose {
+  font-family:
+    var(--font-reading-serif), "Charter", "Iowan Old Style", Georgia, serif;
+  font-size: 17px;
+  line-height: 1.65;
+  color: color-mix(in srgb, var(--fg) 93%, transparent);
+}
+.rq-info-prose p + p {
+  margin-top: 0.8em;
+}
+.rq-info-prose ul {
+  display: grid;
+  gap: 0.55em;
+  padding-left: 1.15em;
+  list-style: disc;
+}
+.rq-info-prose li::marker {
+  color: color-mix(in srgb, var(--fg) 35%, transparent);
+}
+.rq-info-prose dt {
+  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  font-size: 15px;
+  font-weight: 600;
 }
 
 .rq-atmos-sky {
@@ -1717,7 +2150,6 @@ h1,
   inset: 0;
 }
 
-/* Sun / moon, sitting where the 3D book does when no mood is set. */
 .rq-atmos-cloud {
   position: absolute;
   border-radius: 999px;
@@ -1736,7 +2168,7 @@ h1,
   opacity: 0.6;
 }
 
-/* The landmark that names the mood, standing roughly where the 3D book does.
+/* The landmark that names the mood, standing on the right of the header.
    Sized by height, not width — the artworks range from a narrow street lamp to
    a wide rooftop, and only a shared height keeps them visually consistent.
    `right: 10%` parks it inside the horizontal mask's solid band so it is never
@@ -1746,7 +2178,7 @@ h1,
   right: 10%;
   bottom: 10%;
   display: block;
-  height: clamp(104px, 13vw, 172px);
+  height: clamp(68px, 8vw, 100px);
   opacity: 0.92;
   filter: drop-shadow(0 6px 11px rgba(0, 0, 0, 0.3));
 }
@@ -1760,7 +2192,7 @@ h1,
 .rq-atmos-landmark--train {
   right: auto;
   left: 0;
-  bottom: 8%;
+  bottom: 2%;
   width: 208%;
   height: auto;
   opacity: 0.88;
@@ -1981,180 +2413,6 @@ h1,
   transform: translateX(130%);
 }
 
-/* Reduced motion: several hero animations end on a "hidden" keyframe, so
-   when the global killswitch freezes them we must pin a sensible resting
-   state by hand. */
-@media (prefers-reduced-motion: reduce) {
-  .rq-hero-words > span {
-    animation: none !important;
-    opacity: 0;
-    transform: none;
-  }
-  .rq-hero-words > span:first-child {
-    opacity: 1;
-  }
-  .rq-book3d-leaf {
-    animation: none !important;
-  }
-  .rq-hero-squiggle path {
-    stroke-dashoffset: 0;
-    animation: none !important;
-  }
-  .info-hero-glyph,
-  .info-contact-pulse {
-    animation: none !important;
-  }
-  .info-panel-enter {
-    animation: none !important;
-  }
-}
-
-/* ── Info pages (About / Guidelines / Privacy) ─────────────────────────── */
-
-.info-hero {
-  background: var(--gradient-brand);
-}
-.info-hero--about .info-hero-glow {
-  --info-glow-a: color-mix(in srgb, var(--brand-1) 28%, transparent);
-  --info-glow-b: color-mix(in srgb, var(--brand-2) 22%, transparent);
-}
-.info-hero--guidelines .info-hero-glow {
-  --info-glow-a: color-mix(in srgb, #fbbf24 24%, transparent);
-  --info-glow-b: color-mix(in srgb, var(--brand-1) 20%, transparent);
-}
-.info-hero--privacy .info-hero-glow {
-  --info-glow-a: color-mix(in srgb, #a78bfa 22%, transparent);
-  --info-glow-b: color-mix(in srgb, var(--brand-3) 18%, transparent);
-}
-
-.info-hero-glow {
-  pointer-events: none;
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  border-radius: inherit;
-}
-.info-hero-glow::before,
-.info-hero-glow::after {
-  content: "";
-  position: absolute;
-  border-radius: 50%;
-  filter: blur(40px);
-  animation: info-glow-drift 14s ease-in-out infinite alternate;
-}
-.info-hero-glow::before {
-  width: 55%;
-  height: 55%;
-  top: -15%;
-  right: -10%;
-  background: var(--info-glow-a, color-mix(in srgb, var(--brand-1) 25%, transparent));
-}
-.info-hero-glow::after {
-  width: 45%;
-  height: 45%;
-  bottom: -20%;
-  left: -5%;
-  background: var(--info-glow-b, color-mix(in srgb, var(--brand-3) 20%, transparent));
-  animation-delay: -6s;
-}
-
-@keyframes info-glow-drift {
-  from { transform: translate(0, 0) scale(1); }
-  to { transform: translate(12px, -8px) scale(1.08); }
-}
-
-.info-hero-glyphs {
-  pointer-events: none;
-  position: absolute;
-  inset: 0;
-}
-.info-hero-glyph {
-  position: absolute;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-  background: color-mix(in srgb, var(--card) 75%, transparent);
-  color: color-mix(in srgb, var(--foreground) 55%, transparent);
-  backdrop-filter: blur(6px);
-  animation: info-glyph-float 8s ease-in-out infinite;
-}
-.info-hero-glyph--1 {
-  top: 14%;
-  right: 8%;
-  width: 2.25rem;
-  height: 2.25rem;
-}
-.info-hero-glyph--2 {
-  bottom: 18%;
-  right: 22%;
-  width: 1.75rem;
-  height: 1.75rem;
-  animation-delay: -2.5s;
-}
-.info-hero-glyph--3 {
-  top: 42%;
-  right: 4%;
-  width: 1.5rem;
-  height: 1.5rem;
-  animation-delay: -4.8s;
-  opacity: 0.7;
-}
-
-@keyframes info-glyph-float {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-6px); }
-}
-
-.info-quote {
-  position: relative;
-}
-.info-quote::before {
-  content: "\201C";
-  position: absolute;
-  top: 0.35rem;
-  left: 0.75rem;
-  font-size: 3rem;
-  line-height: 1;
-  font-family: var(--font-fraunces), Georgia, serif;
-  color: color-mix(in srgb, var(--brand-1) 35%, transparent);
-  pointer-events: none;
-}
-
-.info-contact-pulse {
-  background: var(--gradient-brand);
-  animation: info-pulse 2.8s ease-in-out infinite;
-}
-
-@keyframes info-pulse {
-  0%, 100% { transform: scale(1); opacity: 0.9; }
-  50% { transform: scale(1.06); opacity: 1; }
-}
-
-.info-panel-enter {
-  animation: info-panel-in 420ms cubic-bezier(0.23, 1, 0.32, 1);
-}
-
-@keyframes info-panel-in {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.info-guideline-tab:active {
-  transform: scale(0.98);
-}
-
-.info-accordion-body {
-  will-change: grid-template-rows;
-}
-
 /* ── Top Shelf scenery (profile page) ─────────────────────────────────── */
 
 /* Light rain falling from the night-mode clouds behind the shelf. */
@@ -2278,6 +2536,64 @@ h1,
   .tgc-downpour,
   .tgc-smoke,
   .tgc-shimmer {
+    animation: none;
+  }
+}
+
+/* ── Loading bird ─────────────────────────────────────────────────────────── */
+
+.rq-bird-sun {
+  fill: #f8cb4e;
+}
+.rq-bird-body,
+.rq-bird-wing {
+  fill: var(--bg);
+  /* The wing is squashed to flap; its line should keep its weight. */
+  vector-effect: non-scaling-stroke;
+}
+.rq-bird {
+  animation: rq-bird-glide 1.5s ease-in-out infinite;
+}
+.rq-bird-wing {
+  transform-origin: 128px 80px;
+  animation: rq-bird-flap 1.5s ease-in-out infinite;
+}
+.rq-bird-wing--far {
+  transform-origin: 143px 70px;
+}
+.rq-bird-air path {
+  stroke-dasharray: 1 2;
+  animation: rq-bird-air 2.6s ease-in-out infinite both;
+}
+.rq-bird-air path:nth-child(2) {
+  animation-delay: 0.5s;
+}
+.rq-bird-air path:nth-child(3) {
+  animation-delay: 1.1s;
+}
+
+@keyframes rq-bird-flap {
+  0%, 100% { transform: scaleY(1); }
+  45% { transform: scaleY(-0.6) skewX(-8deg); }
+}
+/* The body lifts as the wings push down. */
+@keyframes rq-bird-glide {
+  0%, 100% { transform: translateY(4px); }
+  50% { transform: translateY(-5px); }
+}
+/* Each line is drawn away from the bird, then trails off. */
+@keyframes rq-bird-air {
+  0% { stroke-dashoffset: 1; opacity: 0; }
+  12% { opacity: 1; }
+  45%, 55% { stroke-dashoffset: 0; }
+  88% { opacity: 1; }
+  100% { stroke-dashoffset: -1; opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rq-bird,
+  .rq-bird-wing,
+  .rq-bird-air path {
     animation: none;
   }
 }

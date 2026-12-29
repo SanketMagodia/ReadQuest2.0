@@ -2,16 +2,20 @@ import { Types } from "mongoose";
 import { NextResponse } from "next/server";
 import { getAppSession } from "@/lib/session";
 import connectDB from "@/lib/db";
-import User from "@/models/User";
 import Conversation from "@/models/Conversation";
 import {
-  otherParticipantId,
-  serializeUserLite,
+  describeChat,
+  firstName,
+  loadPeople,
   unreadForUser,
+  type InboxRow,
 } from "@/lib/dm";
 
-/** Inbox — conversations with at least one message, newest first. */
-export async function GET() {
+/**
+ * Inbox — chats with at least one message, newest first. `?groups=1` keeps it
+ * to group chats, for the Friends page.
+ */
+export async function GET(req: Request) {
   const session = await getAppSession();
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -19,10 +23,12 @@ export async function GET() {
 
   await connectDB();
   const me = new Types.ObjectId(session.user.id);
+  const groupsOnly = new URL(req.url).searchParams.get("groups") === "1";
 
   const rows = await Conversation.find({
     participants: me,
     lastMessageAt: { $exists: true, $ne: null },
+    ...(groupsOnly ? { isGroup: true } : {}),
   })
     .sort({ lastMessageAt: -1 })
     .limit(50)
@@ -30,52 +36,33 @@ export async function GET() {
       {
         _id: Types.ObjectId;
         participants: Types.ObjectId[];
+        isGroup?: boolean;
+        name?: string;
+        owner?: Types.ObjectId;
         lastMessageAt?: Date;
         lastPreview?: string;
-        lastSender?: Types.ObjectId;
+        lastSender?: Types.ObjectId | null;
         unread?: Record<string, number>;
       }[]
     >();
 
-  if (!rows.length) {
-    return NextResponse.json({ conversations: [], unread: 0 });
-  }
-
-  const otherIds = rows.map((r) => otherParticipantId(r, me));
-  const users = await User.find({ _id: { $in: otherIds } })
-    .select("username name image bio")
-    .lean<
-      {
-        _id: Types.ObjectId;
-        username: string;
-        name?: string;
-        image?: string;
-        bio?: string;
-      }[]
-    >();
-  const userMap = new Map(users.map((u) => [u._id.toString(), u]));
+  const people = await loadPeople(rows.flatMap((r) => r.participants));
 
   let totalUnread = 0;
-  const conversations = rows.map((r) => {
-    const otherId = otherParticipantId(r, me);
-    const u = userMap.get(otherId.toString());
+  const conversations = rows.map<InboxRow>((r) => {
+    const chat = describeChat(r, people, me);
     const unread = unreadForUser(r, me);
     totalUnread += unread;
+    const sender = r.lastSender ? people.get(r.lastSender.toString()) : undefined;
     return {
-      id: r._id.toString(),
-      otherUser: u
-        ? serializeUserLite(u)
-        : {
-            id: otherId.toString(),
-            username: "unknown",
-            name: "Unknown",
-            image: null,
-            bio: "",
-          },
+      ...chat,
+      // A row only draws two faces, and photos are heavy.
+      people: chat.people.slice(0, 2),
       lastPreview: r.lastPreview ?? "",
       lastMessageAt: r.lastMessageAt?.toISOString() ?? null,
       unread,
       fromMe: r.lastSender?.equals(me) ?? false,
+      lastSenderName: sender ? firstName(sender.name) : "",
     };
   });
 

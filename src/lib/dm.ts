@@ -2,7 +2,13 @@ import { Types } from "mongoose";
 import connectDB from "@/lib/db";
 import User from "@/models/User";
 import Conversation from "@/models/Conversation";
-import { getRelationship, pairKey, type RelationshipStatus } from "@/lib/friends";
+import Message from "@/models/Message";
+import {
+  getFriendIds,
+  getRelationship,
+  pairKey,
+  type RelationshipStatus,
+} from "@/lib/friends";
 import {
   ADMIN_DISPLAY_NAME,
   getAdminUsername,
@@ -91,6 +97,7 @@ export async function loadConversationForViewer(
   conversationId: ID,
   viewerId: ID
 ) {
+  if (!Types.ObjectId.isValid(conversationId)) return null;
   await connectDB();
   const conv = await Conversation.findById(conversationId);
   if (!conv) return null;
@@ -114,12 +121,6 @@ export function otherParticipantId(
 
 type UnreadField = Map<string, number> | Record<string, number> | undefined;
 
-function asUnreadMap(unread: UnreadField): Map<string, number> {
-  if (!unread) return new Map();
-  if (unread instanceof Map) return unread;
-  return new Map(Object.entries(unread));
-}
-
 export function unreadForUser(
   conv: { unread?: UnreadField },
   userId: ID
@@ -131,38 +132,186 @@ export function unreadForUser(
   return unread[key] ?? 0;
 }
 
-export async function bumpUnread(
-  convId: ID,
-  recipientId: ID,
-  preview: string,
-  senderId: ID
-) {
-  await connectDB();
-  const key = toId(recipientId).toString();
-  const conv = await Conversation.findById(convId);
-  if (!conv) return;
-  if (!(conv.unread instanceof Map)) {
-    conv.unread = asUnreadMap(conv.unread as UnreadField);
-  }
-  const current = conv.unread.get(key) ?? 0;
-  conv.unread.set(key, current + 1);
-  conv.lastMessageAt = new Date();
-  conv.lastPreview = preview;
-  conv.lastSender = toId(senderId);
-  conv.markModified("unread");
-  await conv.save();
-}
-
 export async function clearUnread(convId: ID, viewerId: ID) {
   await connectDB();
-  const conv = await Conversation.findById(convId);
-  if (!conv) return;
-  if (!(conv.unread instanceof Map)) {
-    conv.unread = asUnreadMap(conv.unread as UnreadField);
+  await Conversation.updateOne(
+    { _id: toId(convId) },
+    { $set: { [`unread.${toId(viewerId)}`]: 0 } }
+  );
+}
+
+/** Adds a line to a chat and marks it unread for everyone else in it. */
+export async function postMessage(
+  conv: { _id: Types.ObjectId; participants: Types.ObjectId[] },
+  senderId: ID,
+  content: string,
+  kind: "text" | "system" = "text"
+) {
+  await connectDB();
+  const sender = toId(senderId);
+  const msg = await Message.create({ conversation: conv._id, sender, content, kind });
+  const others = conv.participants.filter((p) => !toId(p).equals(sender));
+  await Conversation.updateOne(
+    { _id: conv._id },
+    {
+      $set: {
+        lastMessageAt: msg.createdAt,
+        lastPreview: trimPreview(content),
+        // A system line already names whoever did it.
+        lastSender: kind === "text" ? sender : null,
+      },
+      // Counted in the database, so two people writing at once both count.
+      ...(others.length
+        ? { $inc: Object.fromEntries(others.map((p) => [`unread.${p}`, 1])) }
+        : {}),
+    }
+  );
+  return msg;
+}
+
+// ── Groups ──────────────────────────────────────────────────────────────────
+
+/** Looks people up by handle, refusing anyone who isn't the viewer's friend. */
+export async function friendsByUsername(viewerId: ID, usernames: string[]) {
+  await connectDB();
+  const wanted = [...new Set(usernames.map((u) => u.toLowerCase()))];
+  const [users, friendIds] = await Promise.all([
+    User.find({ username: { $in: wanted } })
+      .select("username name")
+      .lean<{ _id: Types.ObjectId; username: string; name?: string }[]>(),
+    getFriendIds(viewerId),
+  ]);
+  const friends = new Set(friendIds.map((id) => id.toString()));
+  if (users.length !== wanted.length || users.some((u) => !friends.has(u._id.toString()))) {
+    throw new Error("NOT_FRIENDS");
   }
-  conv.unread.set(toId(viewerId).toString(), 0);
-  conv.markModified("unread");
-  await conv.save();
+  return users;
+}
+
+export async function createGroup(viewerId: ID, name: string, memberIds: Types.ObjectId[]) {
+  await connectDB();
+  const _id = new Types.ObjectId();
+  const owner = toId(viewerId);
+  return Conversation.create({
+    _id,
+    pairKey: `group:${_id}`,
+    isGroup: true,
+    name,
+    owner,
+    participants: [owner, ...memberIds],
+    unread: new Map(),
+  });
+}
+
+/**
+ * Takes someone out of a group. The longest-standing member inherits it if the
+ * owner goes, and an empty group is deleted. Returns what is left of it.
+ */
+export async function leaveGroup(convId: ID, userId: ID) {
+  await connectDB();
+  const user = toId(userId);
+  const left = await Conversation.findOneAndUpdate(
+    { _id: toId(convId), isGroup: true, participants: user },
+    { $pull: { participants: user }, $unset: { [`unread.${user}`]: 1 } },
+    { returnDocument: "after" }
+  );
+  if (!left) return null;
+  if (!left.participants.length) {
+    await Message.deleteMany({ conversation: left._id });
+    await Conversation.deleteOne({ _id: left._id });
+    return null;
+  }
+  if (left.owner?.equals(user)) {
+    await Conversation.updateOne(
+      { _id: left._id },
+      { $set: { owner: left.participants[0] } }
+    );
+  }
+  return left;
+}
+
+export type ChatPerson = ReturnType<typeof serializeUserLite>;
+
+export type ChatInfo = {
+  id: string;
+  isGroup: boolean;
+  /** The group's name, or who is in it; the other person's name for a pair. */
+  title: string;
+  /** The name as set, so an unnamed group's field can start empty. */
+  name: string;
+  ownerId: string | null;
+  /** Everyone but the viewer. */
+  people: ChatPerson[];
+  memberCount: number;
+};
+
+export type ChatLine = {
+  id: string;
+  content: string;
+  createdAt: string;
+  fromMe: boolean;
+  kind: "text" | "system";
+  senderId: string;
+};
+
+export type InboxRow = ChatInfo & {
+  lastPreview: string;
+  lastMessageAt: string | null;
+  unread: number;
+  fromMe: boolean;
+  /** First name of whoever wrote last, for a group's preview. */
+  lastSenderName: string;
+};
+
+export function firstName(name: string) {
+  return name.trim().split(/\s+/)[0] || name;
+}
+
+/** "Sam", "Sam and Alex", "Sam, Alex and 2 more". */
+export function listNames(names: string[]) {
+  if (names.length < 3) return names.join(" and ");
+  return `${names[0]}, ${names[1]} and ${names.length - 2} more`;
+}
+
+export async function loadPeople(ids: Types.ObjectId[]) {
+  const unique = [...new Set(ids.map(String))];
+  if (!unique.length) return new Map<string, ChatPerson>();
+  await connectDB();
+  const users = await User.find({ _id: { $in: unique } })
+    .select("username name image bio role")
+    .lean<Parameters<typeof serializeUserLite>[0][]>();
+  return new Map(users.map((u) => [u._id.toString(), serializeUserLite(u)]));
+}
+
+/** A chat as one of its members sees it. */
+export function describeChat(
+  conv: {
+    _id: Types.ObjectId;
+    participants: Types.ObjectId[];
+    isGroup?: boolean | null;
+    name?: string | null;
+    owner?: Types.ObjectId | null;
+  },
+  people: Map<string, ChatPerson>,
+  viewerId: ID
+): ChatInfo {
+  const me = toId(viewerId);
+  const others = conv.participants
+    .filter((p) => !toId(p).equals(me))
+    .flatMap((p) => people.get(p.toString()) ?? []);
+  const isGroup = Boolean(conv.isGroup);
+  const name = conv.name ?? "";
+  return {
+    id: conv._id.toString(),
+    isGroup,
+    title: isGroup
+      ? name || listNames(others.map((p) => firstName(p.name))) || "Just you"
+      : (others[0]?.name ?? "Unknown"),
+    name,
+    ownerId: conv.owner?.toString() ?? null,
+    people: others,
+    memberCount: conv.participants.length,
+  };
 }
 
 export function serializeUserLite(u: {

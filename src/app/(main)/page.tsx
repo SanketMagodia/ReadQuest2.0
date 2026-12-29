@@ -1,18 +1,8 @@
-import { Source_Serif_4 } from "next/font/google";
+import { readingSerif } from "@/lib/reading-font";
 import { BookReel } from "@/components/reel/BookReel";
 import { pageTitle } from "@/lib/brand";
 import { getAppSession } from "@/lib/session";
 import { buildStarterReel, type ReelCard } from "@/lib/reel";
-
-// Same reading face the book summary uses, so a gist reads identically
-// whether it's reached from the reel or from today's pick.
-const readingSerif = Source_Serif_4({
-  subsets: ["latin"],
-  weight: ["400", "600", "700"],
-  style: ["normal", "italic"],
-  variable: "--font-reading-serif",
-  display: "swap",
-});
 
 export const metadata = {
   title: pageTitle("Gists"),

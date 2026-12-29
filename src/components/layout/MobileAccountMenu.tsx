@@ -6,6 +6,7 @@ import Image from "next/image";
 import { useSession, signOut } from "next-auth/react";
 import { LogIn, LogOut, Menu, Shield, UserRound, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { MY_SPACE } from "@/lib/brand";
 import { MobileSiteLinks } from "@/components/layout/SidebarFooter";
 
 /**
@@ -15,8 +16,8 @@ import { MobileSiteLinks } from "@/components/layout/SidebarFooter";
  * profile / admin / sign-out actions. Closes on outside click, route change,
  * or escape press.
  *
- * Two triggers: the original `avatar`, and a `hamburger` that lives on the
- * profile cover. The top bar dropped its avatar so the notification bell could
+ * Two triggers: the original `avatar`, and a `hamburger` that sits beside the
+ * name on the profile. The top bar dropped its avatar so the notification bell could
  * own the right edge, which makes the profile page the way into account
  * actions on a phone.
  *
@@ -72,14 +73,12 @@ export function MobileAccountMenu({
         className={cn(
           "flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70",
           isHamburger
-            ? // Sits on the profile's gradient cover, so it carries its own
-              // contrast instead of borrowing the page background.
-              "border-white/35 bg-black/25 text-white backdrop-blur-md hover:bg-black/35"
+            ? "border-transparent text-muted hover:bg-hover hover:text-foreground"
             : "border-border bg-card text-foreground/85 hover:bg-hover"
         )}
       >
         {isHamburger ? (
-          <Menu size={17} aria-hidden />
+          <Menu size={20} aria-hidden />
         ) : isAuth && image ? (
           <Image
             src={image}
@@ -99,9 +98,7 @@ export function MobileAccountMenu({
           aria-label="Account"
           className={cn(
             "absolute top-[calc(100%+8px)] z-50 w-60 animate-fade overflow-hidden rounded-2xl border border-border bg-card shadow-[var(--shadow-soft)]",
-            isHamburger
-              ? "left-0 origin-top-left"
-              : "right-0 origin-top-right"
+            "right-0 origin-top-right"
           )}
         >
           {isAuth ? (
@@ -144,7 +141,7 @@ export function MobileAccountMenu({
                   icon={<UserRound size={16} aria-hidden />}
                   onSelect={() => setOpen(false)}
                 >
-                  Profile
+                  {MY_SPACE}
                 </MenuItem>
                 {role === "admin" ? (
                   <MenuItem

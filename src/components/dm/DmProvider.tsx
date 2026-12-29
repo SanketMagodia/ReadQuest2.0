@@ -12,6 +12,7 @@ import {
 type DmTarget = {
   conversationId?: string;
   username?: string;
+  newGroup?: boolean;
 };
 
 type DmContextValue = {
@@ -21,6 +22,10 @@ type DmContextValue = {
   openInbox: () => void;
   openWithUser: (username: string) => void;
   openConversation: (conversationId: string) => void;
+  openNewGroup: () => void;
+  /** Goes up whenever a chat changed, so lists elsewhere can reload. */
+  inboxRev: number;
+  touchInbox: () => void;
   clearTarget: () => void;
 };
 
@@ -45,6 +50,14 @@ export function DmProvider({ children }: { children: ReactNode }) {
     setOpen(true);
   }, []);
 
+  const openNewGroup = useCallback(() => {
+    setTarget({ newGroup: true });
+    setOpen(true);
+  }, []);
+
+  const [inboxRev, setInboxRev] = useState(0);
+  const touchInbox = useCallback(() => setInboxRev((n) => n + 1), []);
+
   const clearTarget = useCallback(() => {
     setTarget(null);
   }, []);
@@ -57,9 +70,22 @@ export function DmProvider({ children }: { children: ReactNode }) {
       openInbox,
       openWithUser,
       openConversation,
+      openNewGroup,
+      inboxRev,
+      touchInbox,
       clearTarget,
     }),
-    [open, target, openInbox, openWithUser, openConversation, clearTarget]
+    [
+      open,
+      target,
+      openInbox,
+      openWithUser,
+      openConversation,
+      openNewGroup,
+      inboxRev,
+      touchInbox,
+      clearTarget,
+    ]
   );
 
   return <DmContext.Provider value={value}>{children}</DmContext.Provider>;

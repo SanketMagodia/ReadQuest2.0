@@ -3,24 +3,14 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Types } from "mongoose";
 import type { Metadata } from "next";
-import { Source_Serif_4 } from "next/font/google";
 import { ArrowLeft, Clock } from "lucide-react";
 import connectDB from "@/lib/db";
 import Book from "@/models/Book";
 import { looksLikeObjectId } from "@/lib/slug";
 import { BRAND_NAME } from "@/lib/brand";
 import { buildBookCard } from "@/lib/reel";
+import { readingSerif } from "@/lib/reading-font";
 import { BookReel } from "@/components/reel/BookReel";
-
-// Medium-style reading serif. Scoped to this route so we don't pay the cost
-// on pages that don't need it.
-const readingSerif = Source_Serif_4({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  style: ["normal", "italic"],
-  variable: "--font-reading-serif",
-  display: "swap",
-});
 
 type BookLean = {
   _id: Types.ObjectId;

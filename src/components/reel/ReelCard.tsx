@@ -8,10 +8,11 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type PointerEvent,
 } from "react";
 import Link from "next/link";
+import { useSession } from "next-auth/react";
 import {
+  BookCheck,
   Bookmark,
   BookmarkPlus,
   Check,
@@ -33,6 +34,7 @@ import {
 import { trackMemorySaved } from "@/lib/analytics-events";
 import { readCache, writeCache } from "@/lib/client-cache";
 import type { ReelCard as ReelCardData } from "@/lib/reel";
+import { cn } from "@/lib/utils";
 import {
   canOpenShareSheet,
   invokeGistShare,
@@ -40,18 +42,7 @@ import {
   type GistShareResult,
   type PreparedGistShare,
 } from "@/lib/share-gist";
-
-/** Horizontal swipe past this many pixels turns the page (reduced motion). */
-const PAGE_SWIPE_PX = 48;
-/** Let go past this share of the page width and the leaf finishes turning. */
-const TURN_COMMIT = 0.35;
-/** A flick faster than this (px/ms) turns the page however far it got. */
-const TURN_FLICK = 0.45;
-const TURN_MS = 620;
-
-function prefersReducedMotion() {
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
+import { PAGE_GAP, usePageSwipe } from "./usePageSwipe";
 
 /** Same query as the `layout-compact` variant — the phone-shaped shell. */
 const COMPACT_QUERY = "(max-aspect-ratio: 1/1)";
@@ -62,7 +53,7 @@ function subscribeCompact(onChange: () => void) {
   return () => mq.removeEventListener("change", onChange);
 }
 
-/** Swipe-to-turn and the page curl only exist on the phone layout. */
+/** Swiping between pages only exists on the phone layout. */
 function useCompactLayout() {
   return useSyncExternalStore(
     subscribeCompact,
@@ -71,8 +62,6 @@ function useCompactLayout() {
   );
 }
 
-type Turn = { dir: 1 | -1; from: number; to: number };
-
 /** Where the "Keep this line" bubble sits, relative to the reader box. */
 type BubbleAt = { x: number; y: number; below: boolean };
 const BUBBLE_HALF_WIDTH = 80;
@@ -80,6 +69,13 @@ const BUBBLE_ROOM = 52;
 
 const GHOST_BUTTON =
   "flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted transition hover:bg-hover hover:text-foreground disabled:pointer-events-none disabled:opacity-25";
+
+/** Bigger, for the two actions on the card. The margin keeps the header's height. */
+const CARD_BUTTON =
+  "-my-[3px] flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full transition hover:bg-hover active:scale-90";
+
+/** Where this book sits for the reader; null until we've asked. */
+type Shelf = "none" | "want" | "read";
 
 /** First author only — the full string is often a semicolon-joined list. */
 function primaryAuthor(authors: string) {
@@ -93,9 +89,9 @@ function firstCategory(categories: string) {
 export function ReelCard({
   card,
   active,
-  peeking = false,
+  peeking: inPeekStrip = false,
   mounted,
-  onSave,
+  onWish,
   onRead,
   onNext,
   onPeek,
@@ -111,32 +107,39 @@ export function ReelCard({
    * on for the cards next to the one in view.
    */
   mounted: boolean;
-  onSave: () => Promise<boolean>;
+  /** Puts the book on the wishlist, or takes it off. */
+  onWish: (want: boolean) => Promise<boolean>;
   /** Fired once the reader reaches the last page. */
   onRead: () => void;
   onNext: () => void;
   /** Tap the peek strip to snap this book into view. */
   onPeek?: () => void;
 }) {
-  const [saving, setSaving] = useState(false);
   // Where this gist was left, so coming back to the reel finds it there.
   const pageKey = `reel-page:${card.id}`;
-  const savedKey = `reel-saved:${card.id}`;
-  const [saved, setSaved] = useState(() => readCache<boolean>(savedKey) ?? false);
+  const shelfKey = `reel-shelf:${card.id}`;
+  const [shelf, setShelf] = useState<Shelf | null>(() => readCache<Shelf>(shelfKey) ?? null);
+  const [wishNote, setWishNote] = useState("");
+  const wishBusy = useRef(false);
   const [page, setPage] = useState(() => readCache<number>(pageKey) ?? 0);
   useEffect(() => {
     writeCache(pageKey, page);
   }, [pageKey, page]);
   useEffect(() => {
-    if (saved) writeCache(savedKey, true);
-  }, [savedKey, saved]);
+    if (shelf) writeCache(shelfKey, shelf);
+  }, [shelfKey, shelf]);
   const [slices, setSlices] = useState<MdBlock[][] | null>(null);
-  const [columnWidth, setColumnWidth] = useState(0);
+  /** The text column as last measured; the pages are cut to fit it. */
+  const [column, setColumn] = useState({ width: 0, height: 0 });
+  const columnWidth = column.width;
   const [selection, setSelection] = useState("");
   const [selectionAt, setSelectionAt] = useState<BubbleAt | null>(null);
   /** Where the "kept" confirmation shows — the spot the line was kept from. */
   const [kept, setKept] = useState<BubbleAt | null>(null);
+  const { status } = useSession();
   const compact = useCompactLayout();
+  // Phones give the whole height to the open gist, so nothing peeks there.
+  const peeking = inPeekStrip && !compact;
   const [shareState, setShareState] = useState<
     "idle" | "busy" | "shared" | "saved" | "unsupported" | "failed"
   >("idle");
@@ -150,20 +153,6 @@ export function ReelCard({
   const columnRef = useRef<HTMLDivElement | null>(null);
   const measureRef = useRef<HTMLDivElement | null>(null);
   const readReported = useRef(false);
-  const swipeRef = useRef<{
-    x: number;
-    y: number;
-    lastX: number;
-    lastT: number;
-    vx: number;
-    /** `skip`: the drag is a text highlight or there's no page that way. */
-    axis: "h" | "v" | "skip" | null;
-  } | null>(null);
-  // The turning leaf only exists while a page is actually being turned; its
-  // angle is written straight to the DOM so a drag doesn't re-render per frame.
-  const [turn, setTurn] = useState<Turn | null>(null);
-  const turnRef = useRef<(Turn & { progress: number; raf: number }) | null>(null);
-  const turnLayerRef = useRef<HTMLDivElement | null>(null);
 
   const author = primaryAuthor(card.authors);
   const category = firstCategory(card.categories);
@@ -188,14 +177,33 @@ export function ReelCard({
 
   // Measured off a real column rather than computed, so whatever the grid and
   // the `max-w` cap settle on is exactly what the measurer is handed.
+  // Height counts as much as width: a phone's browser bars sliding in shorten
+  // the page, and slices cut for the taller one would lose their last lines.
   useEffect(() => {
     const el = columnRef.current;
     if (!el) return;
+    let timer = 0;
+    let first = true;
     const ro = new ResizeObserver(([entry]) => {
-      setColumnWidth(entry.contentRect.width);
+      const { width, height } = entry.contentRect;
+      const apply = () =>
+        setColumn((prev) =>
+          prev.width === width && prev.height === height ? prev : { width, height }
+        );
+      window.clearTimeout(timer);
+      if (first) {
+        first = false;
+        apply();
+        return;
+      }
+      // Wait out animations (the sidebar closing, bars sliding) and cut once.
+      timer = window.setTimeout(apply, 120);
     });
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => {
+      window.clearTimeout(timer);
+      ro.disconnect();
+    };
   }, []);
 
   const remeasure = useCallback(() => {
@@ -212,14 +220,20 @@ export function ReelCard({
     if (!mounted || !blocks.length || columnWidth <= 0) return;
     let raf1 = 0;
     let raf2 = 0;
+    let live = true;
     raf1 = requestAnimationFrame(() => {
       raf2 = requestAnimationFrame(remeasure);
     });
+    // On a slow connection the reading font lands later and sets wider.
+    void document.fonts?.ready.then(() => {
+      if (live) remeasure();
+    });
     return () => {
+      live = false;
       cancelAnimationFrame(raf1);
       cancelAnimationFrame(raf2);
     };
-  }, [mounted, blocks, columnWidth, remeasure]);
+  }, [mounted, blocks, columnWidth, column.height, remeasure]);
 
   // A page is one column on a phone and two on a wide window, so the same
   // packed slices serve both without re-measuring.
@@ -247,84 +261,14 @@ export function ReelCard({
     setSelectionAt(null);
   }, []);
 
-  /**
-   * Turning forward lifts the current page off the spine (0° → -180°);
-   * turning back lays the previous page down again (-180° → 0°).
-   */
-  const applyTurn = useCallback(() => {
-    const t = turnRef.current;
-    const el = turnLayerRef.current;
-    if (!t || !el) return;
-    const angle = (t.dir === 1 ? t.progress : 1 - t.progress) * -180;
-    const tilt = Math.abs(angle);
-    el.style.setProperty("--leaf-angle", `${angle}deg`);
-    el.style.setProperty("--leaf-lift", Math.sin((tilt * Math.PI) / 180).toFixed(3));
-    // Past ~130° the leaf is lying over the far margin; let it go quietly.
-    el.style.setProperty("--leaf-fade", Math.min(1, Math.max(0, (180 - tilt) / 50)).toFixed(3));
-  }, []);
-
-  useLayoutEffect(() => {
-    if (turn) applyTurn();
-  }, [turn, applyTurn]);
-
-  useEffect(() => () => cancelAnimationFrame(turnRef.current?.raf ?? 0), []);
-
-  const beginTurn = useCallback(
-    (dir: 1 | -1) => {
-      if (turnRef.current) return false;
-      const to = current + dir;
-      if (to < 0 || to >= totalPages || !slices) return false;
-      const next: Turn = { dir, from: current, to };
-      turnRef.current = { ...next, progress: 0, raf: 0 };
-      clearSelection();
-      setTurn(next);
-      return true;
-    },
-    [clearSelection, current, totalPages, slices]
-  );
-
-  /** Animate the leaf to flat-down (0) or fully turned (1), then settle. */
-  const settleTurn = useCallback(
-    (target: 0 | 1, ease: (x: number) => number) => {
-      const t = turnRef.current;
-      if (!t) return;
-      cancelAnimationFrame(t.raf);
-      const startP = t.progress;
-      const duration = Math.max(120, TURN_MS * Math.abs(target - startP));
-      const t0 = performance.now();
-      const step = (now: number) => {
-        const live = turnRef.current;
-        if (!live) return;
-        const k = Math.min(1, (now - t0) / duration);
-        live.progress = startP + (target - startP) * ease(k);
-        applyTurn();
-        if (k < 1) {
-          live.raf = requestAnimationFrame(step);
-          return;
-        }
-        if (target === 1) setPage(live.to);
-        turnRef.current = null;
-        setTurn(null);
-      };
-      t.raf = requestAnimationFrame(step);
-    },
-    [applyTurn]
-  );
-
   const goToPage = useCallback(
     (next: number) => {
       const to = Math.max(0, Math.min(next, totalPages - 1));
-      if (to === current || turnRef.current) return;
-      if (!compact || prefersReducedMotion() || Math.abs(to - current) > 1) {
-        clearSelection();
-        setPage(to);
-        return;
-      }
-      if (beginTurn(to > current ? 1 : -1)) {
-        settleTurn(1, (x) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2));
-      }
+      if (to === current) return;
+      clearSelection();
+      setPage(to);
     },
-    [beginTurn, clearSelection, compact, current, settleTurn, totalPages]
+    [clearSelection, current, totalPages]
   );
 
   useEffect(() => {
@@ -344,90 +288,21 @@ export function ReelCard({
     return () => window.removeEventListener("keydown", onKey);
   }, [active, current, goToPage]);
 
-  const onSwipePointerDown = useCallback((e: PointerEvent<HTMLDivElement>) => {
-    if (!compact) return;
-    if (e.pointerType === "mouse" && e.button !== 0) return;
-    if (turnRef.current) return;
-    const now = performance.now();
-    swipeRef.current = {
-      x: e.clientX,
-      y: e.clientY,
-      lastX: e.clientX,
-      lastT: now,
-      vx: 0,
-      axis: null,
-    };
-    e.currentTarget.setPointerCapture(e.pointerId);
-  }, [compact]);
+  // The stack of pages under the sheet shifts from right to left as you read.
+  useEffect(() => {
+    if (!active) return;
+    const frame = sectionRef.current?.closest<HTMLElement>(".rq-reel-frame");
+    frame?.style.setProperty("--read", (totalPages > 1 ? current / (totalPages - 1) : 1).toFixed(3));
+  }, [active, current, totalPages]);
 
-  const onSwipePointerMove = useCallback(
-    (e: PointerEvent<HTMLDivElement>) => {
-      const start = swipeRef.current;
-      if (!start || start.axis === "v" || start.axis === "skip") return;
-      const dx = e.clientX - start.x;
-      const dy = e.clientY - start.y;
-      const now = performance.now();
-      const dt = now - start.lastT;
-      if (dt > 0) start.vx = (e.clientX - start.lastX) / dt;
-      start.lastX = e.clientX;
-      start.lastT = now;
-
-      if (!start.axis) {
-        if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
-        if (Math.abs(dx) <= Math.abs(dy) * 1.15) {
-          start.axis = "v";
-          return;
-        }
-        // A mouse drag across words is a highlight, not a page turn.
-        const selecting =
-          e.pointerType === "mouse" &&
-          (window.getSelection()?.toString().trim().length ?? 0) > 0;
-        if (selecting || prefersReducedMotion()) {
-          start.axis = selecting ? "skip" : "h";
-          return;
-        }
-        start.axis = beginTurn(dx < 0 ? 1 : -1) ? "h" : "skip";
-        if (start.axis !== "h") return;
-      }
-
-      const t = turnRef.current;
-      const width = readerRef.current?.clientWidth ?? 0;
-      if (!t || width <= 0) return;
-      t.progress = Math.min(1, Math.max(0, (-t.dir * dx) / width));
-      applyTurn();
-    },
-    [applyTurn, beginTurn]
-  );
-
-  const onSwipePointerEnd = useCallback(
-    (e: PointerEvent<HTMLDivElement>) => {
-      const start = swipeRef.current;
-      swipeRef.current = null;
-      if (!start || start.axis !== "h") return;
-      const t = turnRef.current;
-      if (!t) {
-        // Reduced motion: no leaf, just a swipe.
-        if ((window.getSelection()?.toString().trim().length ?? 0) > 3) return;
-        const dx = e.clientX - start.x;
-        if (Math.abs(dx) < PAGE_SWIPE_PX) return;
-        goToPage(dx < 0 ? current + 1 : current - 1);
-        return;
-      }
-      const flick = -t.dir * start.vx;
-      const commit =
-        t.progress > TURN_COMMIT || (flick > TURN_FLICK && t.progress > 0.04);
-      settleTurn(commit ? 1 : 0, (x) => 1 - (1 - x) ** 3);
-    },
-    [current, goToPage, settleTurn]
-  );
-
-  const onSwipePointerCancel = useCallback(() => {
-    const start = swipeRef.current;
-    swipeRef.current = null;
-    if (start?.axis === "h" && turnRef.current) {
-      settleTurn(0, (x) => 1 - (1 - x) ** 3);
-    }
-  }, [settleTurn]);
+  const slideTo = usePageSwipe({
+    enabled: compact && active,
+    hostRef: sectionRef,
+    pageRef: columnRef,
+    current,
+    totalPages,
+    onTurn: goToPage,
+  });
 
   /**
    * Follow the selection wherever it's made — mouse drag, long-press, or the
@@ -566,12 +441,66 @@ export function ReelCard({
     );
   }
 
-  async function save() {
-    if (saving || saved) return;
-    setSaving(true);
-    const ok = await onSave();
-    setSaving(false);
-    if (ok) setSaved(true);
+  const askShelf = useCallback(async (): Promise<Shelf | null> => {
+    try {
+      const res = await fetch(`/api/readlist?bookId=${card.id}`, { cache: "no-store" });
+      if (!res.ok) return null;
+      const j = (await res.json()) as { onList?: boolean; status?: "want" | "read" };
+      return j.onList ? (j.status ?? "want") : "none";
+    } catch {
+      return null;
+    }
+  }, [card.id]);
+
+  // A gist can come round for a book that's already on a shelf.
+  const signedIn = status === "authenticated";
+  useEffect(() => {
+    if (!active || !signedIn || shelf) return;
+    let live = true;
+    void askShelf().then((found) => {
+      // A tap made in the meantime knows better.
+      if (live && found && !wishBusy.current) setShelf((now) => now ?? found);
+    });
+    return () => {
+      live = false;
+    };
+  }, [active, signedIn, shelf, askShelf]);
+
+  useEffect(() => {
+    if (!wishNote) return;
+    const t = window.setTimeout(() => setWishNote(""), 2000);
+    return () => window.clearTimeout(t);
+  }, [wishNote]);
+
+  async function toggleWish() {
+    if (!signedIn) {
+      setWishNote("Sign in to keep a wishlist");
+      return;
+    }
+    if (wishBusy.current) return;
+    wishBusy.current = true;
+    try {
+      const now = shelf ?? (await askShelf());
+      if (!now) {
+        setWishNote("Couldn't reach your wishlist. Try again.");
+        return;
+      }
+      // Never touch a finished book: the wishlist would replace its read date.
+      if (now === "read") {
+        setShelf("read");
+        setWishNote("Already on your read shelf");
+        return;
+      }
+      const want = now === "none";
+      setShelf(want ? "want" : "none");
+      setWishNote(want ? "Added to wishlist" : "Removed from wishlist");
+      if (!(await onWish(want).catch(() => false))) {
+        setShelf(now);
+        setWishNote("Couldn't update your wishlist. Try again.");
+      }
+    } finally {
+      wishBusy.current = false;
+    }
   }
 
   const meta = [author, category, card.publishedYear ? String(card.publishedYear) : ""]
@@ -590,18 +519,24 @@ export function ReelCard({
             : shareState === "failed"
               ? "Couldn't build that image"
               : "";
-  const shareLabel =
-    shareNote || (sheetless ? "Save this gist as an image" : "Share this gist");
+  const shareTip = sheetless ? "Save this gist as an image" : "Share this gist";
+  const wishTip =
+    shelf === "want"
+      ? "Remove from wishlist"
+      : shelf === "read"
+        ? "On your read shelf"
+        : "Add to wishlist";
+  const note = wishNote || (shareState === "busy" ? "" : shareNote);
 
   return (
     <>
     <section
       ref={sectionRef}
-      className={
-        peeking
-          ? "rq-reel-item rq-reel-item--peeking relative overflow-hidden"
-          : "rq-reel-item relative overflow-hidden"
-      }
+      className={cn(
+        "rq-reel-item relative touch-pan-y overflow-hidden",
+        inPeekStrip && "rq-reel-item--next",
+        peeking && "rq-reel-item--peeking"
+      )}
       aria-label={card.title}
     >
       {cover ? (
@@ -615,21 +550,21 @@ export function ReelCard({
       <div
         className={
           peeking
-            ? "relative flex h-full flex-col px-4 pb-1 pt-2 sm:px-8 lg:px-12"
+            ? "relative flex h-full flex-col px-4 pb-1 pt-3 sm:px-8 lg:px-12"
             : "relative flex h-full flex-col px-4 pb-1 pt-3 sm:px-8 sm:pt-5 lg:px-12"
         }
       >
         <header
           className={
             peeking
-              ? "flex shrink-0 items-center gap-2 pb-1"
+              ? "flex shrink-0 items-center gap-2.5 pb-2"
               : "flex shrink-0 items-center gap-2.5 pb-3.5"
           }
         >
           <div
             className={
               peeking
-                ? "h-7 w-5 shrink-0 overflow-hidden rounded-[3px] ring-1 ring-border/60"
+                ? "h-9 w-[25px] shrink-0 overflow-hidden rounded-[3px] ring-1 ring-border/60"
                 : "h-[38px] w-[26px] shrink-0 overflow-hidden rounded-[3px] ring-1 ring-border/60"
             }
           >
@@ -650,6 +585,9 @@ export function ReelCard({
           </div>
 
           <div className="min-w-0 flex-1">
+            {peeking ? (
+              <p className="text-[11.5px] leading-tight text-muted">Next gist</p>
+            ) : null}
             <h2 className="flex min-w-0 items-center gap-1.5 text-[14px] font-semibold leading-tight tracking-tight">
               <Link
                 href={`/book/${card.slug}`}
@@ -670,53 +608,69 @@ export function ReelCard({
           </div>
 
           {!peeking ? (
-            <div className="flex shrink-0 self-start">
+            <div data-no-shot className="relative -mr-2 flex shrink-0 self-start">
               <button
                 type="button"
-                data-no-shot
                 onClick={(e) => {
                   e.stopPropagation();
-                  void save();
+                  void toggleWish();
                 }}
-                aria-label={saved ? "Saved to your shelf" : "Save for later"}
-                aria-pressed={saved}
-                disabled={saving}
-                className={
-                  saved
-                    ? `${GHOST_BUTTON} text-emerald-600 hover:text-emerald-600 dark:text-emerald-300`
-                    : GHOST_BUTTON
-                }
+                aria-label={wishTip}
+                className={`rq-tip-host ${CARD_BUTTON} ${
+                  shelf === "want" || shelf === "read"
+                    ? "text-[var(--brand-1)]"
+                    : "text-muted hover:text-foreground"
+                }`}
               >
-                {saved ? <Check size={16} aria-hidden /> : <Bookmark size={16} aria-hidden />}
+                {shelf === "read" ? (
+                  <BookCheck size={21} aria-hidden />
+                ) : (
+                  <Bookmark
+                    size={21}
+                    aria-hidden
+                    fill={shelf === "want" ? "currentColor" : "none"}
+                  />
+                )}
+                {note ? null : (
+                  <span aria-hidden className="rq-tip">
+                    {wishTip}
+                  </span>
+                )}
               </button>
               <button
                 type="button"
-                data-no-shot
                 onClick={(e) => {
                   e.stopPropagation();
                   void share();
                 }}
-                aria-label={shareLabel}
-                disabled={shareState === "busy"}
-                className={GHOST_BUTTON}
+                aria-label={shareTip}
+                aria-busy={shareState === "busy"}
+                className={`rq-tip-host ${CARD_BUTTON} text-muted hover:text-foreground`}
               >
                 {shareState === "busy" ? (
-                  <Loader2 size={16} aria-hidden className="animate-spin" />
+                  <Loader2 size={21} aria-hidden className="animate-spin" />
                 ) : shareState === "shared" || shareState === "saved" ? (
-                  <Check size={16} aria-hidden className="text-emerald-600 dark:text-emerald-300" />
+                  <Check size={21} aria-hidden className="text-emerald-600 dark:text-emerald-300" />
                 ) : (
-                  <Share2 size={16} aria-hidden />
+                  <Share2 size={21} aria-hidden />
+                )}
+                {note ? null : (
+                  <span aria-hidden className="rq-tip">
+                    {shareState === "busy" ? "Preparing…" : shareTip}
+                  </span>
                 )}
               </button>
-              {shareNote && shareState !== "busy" ? (
-                <p
-                  data-no-shot
-                  role="status"
-                  className="pointer-events-none absolute right-3 top-12 z-30 max-w-[15rem] rounded-lg bg-foreground/90 px-2.5 py-1.5 text-[11px] font-semibold leading-snug text-background shadow-lg"
-                >
-                  {shareNote}
-                </p>
-              ) : null}
+              {/* Always there, so screen readers announce what lands in it. */}
+              <p
+                role="status"
+                className={
+                  note
+                    ? "pointer-events-none absolute right-1 top-[calc(100%+6px)] z-30 w-max max-w-[15rem] rounded-lg bg-foreground/90 px-3 py-2 text-[12px] font-semibold leading-snug text-background shadow-lg"
+                    : "sr-only"
+                }
+              >
+                {note}
+              </p>
             </div>
           ) : null}
         </header>
@@ -731,7 +685,7 @@ export function ReelCard({
             <ChevronsUp
               size={16}
               aria-hidden
-              className="rq-reel-hint pointer-events-none absolute right-4 top-1.5 text-muted sm:right-8 lg:right-12"
+              className="rq-reel-hint pointer-events-none absolute right-4 top-5 text-muted sm:right-8 lg:right-12"
             />
           </button>
         ) : null}
@@ -740,15 +694,7 @@ export function ReelCard({
             always measures against the exact height a real column gets. */}
         <div
           ref={readerRef}
-          className={
-            turn
-              ? "relative min-h-0 flex-1 touch-pan-y select-none"
-              : "relative min-h-0 flex-1 touch-pan-y"
-          }
-          onPointerDown={onSwipePointerDown}
-          onPointerMove={onSwipePointerMove}
-          onPointerUp={onSwipePointerEnd}
-          onPointerCancel={onSwipePointerCancel}
+          className="relative min-h-0 flex-1"
         >
           <div
             ref={measureRef}
@@ -761,55 +707,48 @@ export function ReelCard({
           </div>
 
           <div
+            ref={columnRef}
             className="absolute inset-0 mx-auto grid w-full"
             style={{
               gridTemplateColumns: "minmax(0, 1fr)",
-              maxWidth: "72ch",
+              gridTemplateRows: "minmax(0, 1fr)",
+              maxWidth: "var(--gist-measure, 72ch)",
             }}
           >
             {(visible ?? [blocks.slice(0, 6)]).map((slice, i) => (
               <div
                 key={`${current}-${i}`}
-                ref={i === 0 ? columnRef : undefined}
                 data-gist-body={i === 0 ? "" : undefined}
-                className={
-                  compact
-                    ? "rq-reel-prose overflow-hidden"
-                    : "rq-reel-prose rq-page-turn overflow-hidden"
-                }
-                style={turn ? { visibility: "hidden" } : undefined}
+                // On a phone the page slides in instead; see `usePageSwipe`.
+                className={cn("rq-reel-prose overflow-hidden", !compact && "rq-page-turn")}
               >
                 {slice.map((b, j) => renderBlock(b, `p-${current}-${i}-${j}`))}
               </div>
             ))}
-
-            {turn && slices ? (
-              <div ref={turnLayerRef} data-no-shot aria-hidden className="rq-leaf-turn">
-                <div className="rq-leaf-under rq-reel-prose overflow-hidden">
-                  {(slices[turn.dir === 1 ? turn.to : turn.from] ?? []).map((b, j) =>
-                    renderBlock(b, `u-${j}`)
-                  )}
-                </div>
-                <div className="rq-leaf">
-                  <div className="rq-leaf-face">
-                    <div className="rq-reel-prose h-full overflow-hidden">
-                      {(slices[turn.dir === 1 ? turn.from : turn.to] ?? []).map((b, j) =>
-                        renderBlock(b, `l-${j}`)
-                      )}
+            {/* The pages either side, waiting just off the edge for a swipe. */}
+            {compact && active
+              ? [-1, 1].map((side) => {
+                  const blocksThere = slices?.[current + side];
+                  return blocksThere ? (
+                    <div
+                      key={side}
+                      data-no-shot
+                      aria-hidden
+                      className="rq-reel-prose pointer-events-none absolute inset-0 select-none overflow-hidden"
+                      style={{ left: `calc(${side} * (100% + ${PAGE_GAP}px))`, width: "100%" }}
+                    >
+                      {blocksThere.map((b, j) => renderBlock(b, `n-${current + side}-${j}`))}
                     </div>
-                  </div>
-                  <div className="rq-leaf-back" />
-                </div>
-              </div>
-            ) : null}
+                  ) : null;
+                })
+              : null}
           </div>
 
           {/* Edge tabs live entirely in the side gutters (the card's px-*),
               so neither the tab nor its tap target ever covers the text. */}
           <button
             type="button"
-            onClick={() => goToPage(current - 1)}
-            onPointerDown={(e) => e.stopPropagation()}
+            onClick={() => slideTo(current - 1)}
             disabled={current === 0}
             data-no-shot
             aria-label="Previous page"
@@ -821,8 +760,7 @@ export function ReelCard({
           </button>
           <button
             type="button"
-            onClick={() => goToPage(current + 1)}
-            onPointerDown={(e) => e.stopPropagation()}
+            onClick={() => slideTo(current + 1)}
             disabled={onLastPage}
             data-no-shot
             aria-label="Next page"
@@ -856,8 +794,7 @@ export function ReelCard({
               ) : (
                 <button
                   type="button"
-                  // Keep the highlight alive and the reader's swipe out of it.
-                  onPointerDown={(e) => e.stopPropagation()}
+                  // Keep the highlight alive.
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={(e) => {
                     e.stopPropagation();
@@ -873,11 +810,13 @@ export function ReelCard({
           ) : null}
         </div>
 
+        {/* Not tappable on a phone: thumbs rest here, and a stray tap would
+            throw the reader into the next book. */}
         <footer
-          className="shrink-0 cursor-pointer pt-2"
-          onClick={onNext}
+          className="shrink-0 pt-2 layout-wide:cursor-pointer"
+          onClick={compact ? undefined : onNext}
         >
-          <div className="flex items-center justify-center layout-wide:hidden">
+          <div className="flex items-center justify-center gap-1.5 layout-wide:hidden">
             <span data-page-label="compact" className="text-[11px] font-semibold tabular-nums text-muted">
               {current + 1}/{totalPages}
             </span>

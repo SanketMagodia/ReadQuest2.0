@@ -89,6 +89,7 @@ export function NotificationsBell({
 }: {
   variant?: "sidebar" | "topbar";
 }) {
+  const flyout = variant !== "topbar";
   const { data: session } = useSession();
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
@@ -174,13 +175,18 @@ export function NotificationsBell({
 
   const toggleOpen = useCallback(() => {
     setOpen((o) => {
-      if (!o && variant === "sidebar") {
+      if (!o && flyout) {
         const btn = containerRef.current?.getBoundingClientRect();
-        if (btn) setPos({ top: Math.max(12, btn.top - 4), left: btn.right + 12 });
+        // Low on the screen the panel starts higher, so the list has room.
+        if (btn)
+          setPos({
+            top: Math.max(12, Math.min(btn.top - 4, window.innerHeight - 440)),
+            left: btn.right + 12,
+          });
       }
       return !o;
     });
-  }, [variant]);
+  }, [flyout]);
 
   const markAllRead = useCallback(async () => {
     if (!unread) return;
@@ -218,7 +224,7 @@ export function NotificationsBell({
   // The sidebar flyout escapes the sidebar's overflow/stacking context via a
   // portal; the topbar variant stays inline (its fixed positioning works).
   const renderPanel = (node: React.ReactNode) =>
-    variant === "sidebar" && typeof document !== "undefined"
+    flyout && typeof document !== "undefined"
       ? createPortal(node, document.body)
       : node;
 
@@ -243,17 +249,15 @@ export function NotificationsBell({
           aria-label="Notifications"
           onClick={toggleOpen}
           className={cn(
-            "group relative flex w-full items-center gap-4 rounded-full px-4 py-3 text-[16px] font-semibold transition",
-            open
-              ? "bg-pill text-foreground"
-              : "text-muted hover:bg-hover hover:text-foreground"
+            "rq-glass-item rq-dock-scale flex w-full items-center gap-4 rounded-full px-4 py-3 text-[16px] font-semibold",
+            open && "bg-pill text-foreground"
           )}
         >
-          <span className="relative">
+          <span className="rq-glass-icon relative">
             <Bell size={20} aria-hidden strokeWidth={open ? 2.4 : 1.9} />
             <Badge />
           </span>
-          <span>Notifications</span>
+          <span className="rq-side-label">Notifications</span>
         </button>
       ) : (
         <button
@@ -281,7 +285,7 @@ export function NotificationsBell({
               // flyout to the RIGHT of the sidebar. Rendering it inside the
               // narrow sidebar clipped it at the sidebar's edge (the aside
               // is overflow-hidden and only ~13rem wide).
-              variant === "sidebar"
+              flyout
                 ? "animate-slide fixed w-[23rem] max-w-[calc(100vw-2rem)]"
                 // Mobile / topbar: the bell isn't at the screen edge (theme
                 // toggle + account menu sit to its right), so anchoring with
@@ -291,7 +295,7 @@ export function NotificationsBell({
                 : "fixed left-3 right-3 top-[var(--topbar-h)]"
             )}
             style={
-              variant === "sidebar" && pos
+              flyout && pos
                 ? {
                     top: pos.top,
                     left: pos.left,

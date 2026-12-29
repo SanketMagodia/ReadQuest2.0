@@ -5,7 +5,8 @@ import { useTheme } from "next-themes";
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 
-type Variant = "icon" | "pill";
+/** `dock` is a plain row, matching the other icons in the collapsed sidebar. */
+type Variant = "icon" | "pill" | "dock";
 
 export function ThemeToggle({
   className,
@@ -25,6 +26,22 @@ export function ThemeToggle({
 
   const baseBtn =
     "inline-flex items-center justify-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70";
+
+  if (variant === "dock") {
+    return (
+      <button
+        type="button"
+        aria-label={label}
+        onClick={() => mounted && setTheme(isDark ? "light" : "dark")}
+        className={cn(
+          "rq-glass-item rq-dock-scale flex h-[var(--side-row)] w-full items-center rounded-full px-4",
+          className
+        )}
+      >
+        <Icon size={20} aria-hidden strokeWidth={1.9} className="rq-glass-icon shrink-0" />
+      </button>
+    );
+  }
 
   if (variant === "pill") {
     return (

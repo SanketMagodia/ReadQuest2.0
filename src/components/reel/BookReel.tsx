@@ -1,14 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
 import { ArrowLeft, RefreshCw } from "lucide-react";
-import { ShelfLoadingStage } from "@/components/ui/ShelfLoadingStage";
-import { GistLoadingStage, GistLobby } from "./GistGate";
+import { BirdLoader } from "@/components/ui/BirdLoader";
+import { GistLobby } from "./GistGate";
 import { trackReelAction } from "@/lib/analytics-events";
 import { readCache, writeCache } from "@/lib/client-cache";
 import type { ReelCard as ReelCardData } from "@/lib/reel";
+import { OpenBookMark } from "@/components/memories/OpenBookMark";
 import { ReelCard } from "./ReelCard";
 
 type ReelAction = "served" | "skipped" | "read" | "saved";
@@ -305,8 +313,12 @@ export function BookReel({
     return () => window.removeEventListener("keydown", onKey);
   }, [activeIndex, cards.length, scrollToIndex]);
 
-  const saveCard = useCallback(
-    async (bookId: string) => {
+  const wishCard = useCallback(
+    async (bookId: string, want: boolean) => {
+      if (!want) {
+        const res = await fetch(`/api/readlist?bookId=${bookId}`, { method: "DELETE" });
+        return res.ok;
+      }
       const res = await fetch("/api/readlist", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -319,7 +331,7 @@ export function BookReel({
   );
 
   if (!prerendered && (knownSignedIn === null || (knownSignedIn && loading))) {
-    return <GistLoadingStage />;
+    return <BirdLoader className="rq-reel" label="Opening your gists…" />;
   }
 
   // A book's own reel is public, like the book page that opens it.
@@ -368,8 +380,22 @@ export function BookReel({
     );
   }
 
+  const openCard = cards[activeIndex];
+
   return (
     <div className="rq-reel-frame">
+      {openCard ? <OpenBookMark id={openCard.id} title={openCard.title} /> : null}
+      {/* The paper itself and the pages stacked under it. Styled only where
+          the mood light is on; elsewhere the reel has no sheet. */}
+      <div aria-hidden className="rq-sheet">
+        {[3, 2, 1].map((n) => (
+          <span key={`read-${n}`} className="rq-sheet-page rq-sheet-page--read" style={{ "--n": n } as CSSProperties} />
+        ))}
+        {[3, 2, 1].map((n) => (
+          <span key={`left-${n}`} className="rq-sheet-page rq-sheet-page--left" style={{ "--n": n } as CSSProperties} />
+        ))}
+        <span className="rq-sheet-paper" />
+      </div>
       {backHref ? (
         <div className="shrink-0 border-b border-border/70 px-2 py-1.5">
           <Link
@@ -421,7 +447,7 @@ export function BookReel({
               active={i === activeIndex}
               peeking={i === activeIndex + 1}
               mounted={Math.abs(i - activeIndex) <= 1}
-              onSave={() => saveCard(card.id)}
+              onWish={(want) => wishCard(card.id, want)}
               onRead={() => report(card.id, "read")}
               onNext={() => {
                 report(card.id, "skipped");
@@ -435,12 +461,7 @@ export function BookReel({
 
         {loadingMore ? (
           <div className="rq-reel-item">
-            <ShelfLoadingStage
-              className="h-full"
-              tall
-              lines={["The next book is already leaning in"]}
-              hint="Finding your next book…"
-            />
+            <BirdLoader className="h-full" label="Finding your next book…" />
           </div>
         ) : null}
       </div>

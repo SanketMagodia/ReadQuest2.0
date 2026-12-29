@@ -1,22 +1,46 @@
 import { Types } from "mongoose";
 import { NextResponse } from "next/server";
 import { getAppSession } from "@/lib/session";
-import connectDB from "@/lib/db";
-import User from "@/models/User";
 import Message from "@/models/Message";
 import {
-  clearUnread,
+  describeChat,
   loadConversationForViewer,
+  loadPeople,
   otherParticipantId,
-  serializeUserLite,
+  postMessage,
   trimPreview,
-  bumpUnread,
+  type ChatLine,
 } from "@/lib/dm";
 import { dmMessageSchema } from "@/lib/validators";
 import { notifyDirectMessage } from "@/lib/notifications";
 
 const PAGE = 40;
+/** Re-sent on each check, so a line saved out of order is never skipped. */
+const OVERLAP_MS = 5_000;
 
+type Row = {
+  _id: Types.ObjectId;
+  sender: Types.ObjectId;
+  content: string;
+  createdAt: Date;
+  kind?: "text" | "system";
+};
+
+function toLine(m: Row, me: string): ChatLine {
+  return {
+    id: m._id.toString(),
+    content: m.content,
+    createdAt: m.createdAt.toISOString(),
+    fromMe: m.sender.equals(me),
+    kind: m.kind ?? "text",
+    senderId: m.sender.toString(),
+  };
+}
+
+/**
+ * The latest page of a chat, or the one before `cursor`. `?since=<time>` is the
+ * light check an open chat keeps making: only the new lines, nothing else.
+ */
 export async function GET(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
@@ -25,69 +49,48 @@ export async function GET(
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const me = session.user.id;
 
   const { id } = await params;
-  const conv = await loadConversationForViewer(id, session.user.id);
+  const conv = await loadConversationForViewer(id, me);
   if (!conv) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  await connectDB();
-  const me = new Types.ObjectId(session.user.id);
-  const otherId = otherParticipantId(conv, me);
-  const other = await User.findById(otherId)
-    .select("username name image bio")
-    .lean<{
-      _id: Types.ObjectId;
-      username: string;
-      name?: string;
-      image?: string;
-      bio?: string;
-    } | null>();
-
   const url = new URL(req.url);
-  const cursor = url.searchParams.get("cursor");
+  const since = Date.parse(url.searchParams.get("since") ?? "");
+  if (Number.isFinite(since)) {
+    const fresh = await Message.find({
+      conversation: conv._id,
+      createdAt: { $gt: new Date(since - OVERLAP_MS) },
+    })
+      .sort({ createdAt: 1 })
+      .limit(100)
+      .lean<Row[]>();
+    return NextResponse.json({ messages: fresh.map((m) => toLine(m, me)) });
+  }
 
   const filter: Record<string, unknown> = { conversation: conv._id };
+  const cursor = url.searchParams.get("cursor");
   if (cursor && Types.ObjectId.isValid(cursor)) {
     filter._id = { $lt: new Types.ObjectId(cursor) };
   }
-
   const rows = await Message.find(filter)
     .sort({ _id: -1 })
     .limit(PAGE + 1)
-    .lean<
-      {
-        _id: Types.ObjectId;
-        sender: Types.ObjectId;
-        content: string;
-        createdAt: Date;
-      }[]
-    >();
+    .lean<Row[]>();
+  const slice = rows.slice(0, PAGE);
 
-  const hasMore = rows.length > PAGE;
-  const slice = hasMore ? rows.slice(0, PAGE) : rows;
-  const nextCursor = hasMore ? slice[slice.length - 1]._id.toString() : null;
-
-  const messages = slice
-    .reverse()
-    .map((m) => ({
-      id: m._id.toString(),
-      content: m.content,
-      createdAt: m.createdAt.toISOString(),
-      fromMe: m.sender.equals(me),
-      sender: m.sender.equals(me)
-        ? null
-        : other
-          ? serializeUserLite(other)
-          : null,
-    }));
+  // People who have left still have a name above what they wrote.
+  const people = await loadPeople([...conv.participants, ...slice.map((m) => m.sender)]);
+  const chat = describeChat(conv, people, me);
+  const here = new Set([me, ...chat.people.map((p) => p.id)]);
 
   return NextResponse.json({
-    conversationId: conv._id.toString(),
-    otherUser: other ? serializeUserLite(other) : null,
-    messages,
-    nextCursor,
+    chat,
+    former: [...people.values()].filter((p) => !here.has(p.id)),
+    messages: slice.reverse().map((m) => toLine(m, me)),
+    nextCursor: rows.length > PAGE ? slice[0]._id.toString() : null,
   });
 }
 
@@ -99,21 +102,15 @@ export async function POST(
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const me = session.user.id;
 
   const { id } = await params;
-  const conv = await loadConversationForViewer(id, session.user.id);
+  const conv = await loadConversationForViewer(id, me);
   if (!conv) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
-  }
-
-  const parsed = dmMessageSchema.safeParse(body);
+  const parsed = dmMessageSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
     return NextResponse.json(
       { error: parsed.error.issues[0]?.message ?? "Invalid message" },
@@ -121,36 +118,18 @@ export async function POST(
     );
   }
 
-  await connectDB();
-  const me = new Types.ObjectId(session.user.id);
-  const otherId = otherParticipantId(conv, me);
+  const msg = await postMessage(conv, me, parsed.data.content);
 
-  const msg = await Message.create({
-    conversation: conv._id,
-    sender: me,
-    content: parsed.data.content,
-  });
+  if (!conv.isGroup) {
+    void notifyDirectMessage({
+      recipientId: otherParticipantId(conv, me),
+      actorId: me,
+      actorName: session.user.name || session.user.username || "Someone",
+      actorUsername: session.user.username,
+      conversationId: conv._id,
+      preview: trimPreview(parsed.data.content),
+    });
+  }
 
-  const preview = trimPreview(parsed.data.content);
-  await bumpUnread(conv._id, otherId, preview, me);
-
-  const actorName = session.user.name || session.user.username || "Someone";
-  void notifyDirectMessage({
-    recipientId: otherId,
-    actorId: me,
-    actorName,
-    actorUsername: session.user.username,
-    conversationId: conv._id,
-    preview,
-  });
-
-  return NextResponse.json({
-    message: {
-      id: msg._id.toString(),
-      content: msg.content,
-      createdAt: msg.createdAt.toISOString(),
-      fromMe: true,
-      sender: null,
-    },
-  });
+  return NextResponse.json({ message: toLine(msg, me) });
 }

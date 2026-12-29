@@ -7,7 +7,8 @@ import connectDB from "@/lib/db";
 import User from "@/models/User";
 import { getAuthSecret } from "@/lib/auth-secret";
 
-const googleEnabled =
+/** Whether this server has Google sign-in set up. */
+export const googleEnabled =
   Boolean(process.env.AUTH_GOOGLE_ID) && Boolean(process.env.AUTH_GOOGLE_SECRET);
 
 export const authOptions: NextAuthOptions = {

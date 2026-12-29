@@ -13,6 +13,7 @@ import ReelImpression from "@/models/ReelImpression";
 import Friendship from "@/models/Friendship";
 import Notification from "@/models/Notification";
 import { humanUserFilter } from "@/lib/human-users";
+import { findSuspiciousAccounts } from "@/lib/suspicious-accounts";
 
 function startOfDay(d = new Date()) {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate());
@@ -45,6 +46,7 @@ export async function GET() {
     bookFollows,
     notifications,
     activeReadersWeek,
+    suspicious,
   ] = await Promise.all([
     Book.countDocuments(),
     User.countDocuments(humans),
@@ -74,6 +76,7 @@ export async function GET() {
     BookFollow.countDocuments(),
     Notification.countDocuments(),
     ReelImpression.distinct("user", { updatedAt: { $gte: weekAgo } }),
+    findSuspiciousAccounts(),
   ]);
 
   // The reel is the product's pulse now, so "recent activity" means the books
@@ -110,6 +113,7 @@ export async function GET() {
     counts: {
       books,
       users,
+      suspicious: suspicious.length,
       summaries: summarized,
       eligibleBooks,
       remainingSummaries: remaining,

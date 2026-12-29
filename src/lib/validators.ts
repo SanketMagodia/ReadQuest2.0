@@ -69,37 +69,22 @@ export const dmMessageSchema = z.object({
   content: z.string().trim().min(1).max(1500),
 });
 
-// ── Reading clubs ───────────────────────────────────────────────────────────
+// ── Group chats ─────────────────────────────────────────────────────────────
 
-export const clubCreateSchema = z.object({
-  name: z.string().trim().min(2).max(60),
-  tagline: z.string().trim().max(160).optional().default(""),
-  mood: z.string().trim().max(40).optional().default(""),
+const handle = z.string().trim().toLowerCase().min(1).max(48);
+
+export const groupCreateSchema = z.object({
+  /** Blank is fine: the chat is then titled with its members' names. */
+  name: z.string().trim().max(60).default(""),
+  members: z.array(handle).min(2, "Pick at least 2 friends").max(31),
 });
 
-export const clubUpdateSchema = z.object({
-  name: z.string().trim().min(2).max(60).optional(),
-  tagline: z.string().trim().max(160).optional(),
-  mood: z.string().trim().max(40).optional(),
-  active: z.boolean().optional(),
-  /** Book id for the top rack; null clears it. */
-  currentBookId: z.string().trim().max(40).nullable().optional(),
-});
-
-export const clubMessageSchema = z.object({
-  content: z.string().trim().min(1).max(1500),
-});
-
-export const clubProgressSchema = z.object({
-  /** Quarter steps through the book on the club's rack. */
-  progress: z.union([
-    z.literal(0),
-    z.literal(25),
-    z.literal(50),
-    z.literal(75),
-    z.literal(100),
-  ]),
-});
+/** One change at a time. */
+export const groupUpdateSchema = z.union([
+  z.strictObject({ name: z.string().trim().max(60) }),
+  z.strictObject({ add: z.array(handle).min(1).max(31) }),
+  z.strictObject({ remove: handle }),
+]);
 
 export const bookSearchSchema = z.object({
   q: z.string().trim().optional(),

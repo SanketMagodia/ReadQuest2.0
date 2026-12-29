@@ -26,6 +26,7 @@ import { looksLikeObjectId, makeBookSlug, withUniqueSuffix } from "@/lib/slug";
 import { getAppSession } from "@/lib/session";
 import { getNytReviews } from "@/lib/nyt";
 import { BRAND_NAME, BRAND_SHORT } from "@/lib/brand";
+import { OpenBookMark } from "@/components/memories/OpenBookMark";
 import { BookActions } from "./BookActions";
 
 type BookLean = {
@@ -356,6 +357,7 @@ export default async function BookPage({
             </span>
           </div>
 
+          <OpenBookMark id={bookId} title={book.title} />
           <BookActions
             bookId={bookId}
             initialFollowing={isFollowing}

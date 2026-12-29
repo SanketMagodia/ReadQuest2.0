@@ -1,183 +1,66 @@
-"use client";
-
-import { useEffect, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
-import { Compass } from "lucide-react";
-import { ShelfLoadingStage } from "@/components/ui/ShelfLoadingStage";
+import { BRAND_TAGLINE } from "@/lib/brand";
 
-type ShelfCover = {
-  id: string;
-  title: string;
-  thumbnail: string;
-};
-
-const LINES = [
-  "Shuffling a shelf with your name on it",
-  "Looking for a first page worth staying on",
-  "The next book is already leaning in",
-  "One gist, then another is waiting underneath",
+/** Books most readers will know, from /public/showcase. Decorative only. */
+const SHELF = [
+  "gilead.jpg",
+  "malice.jpg",
+  "alchemist.jpg",
+  "morisaki.jpg",
+  "NeverLetmeGo.jpg",
+  "psymoney.jpg",
+  "anxiousppl.jpg",
+  "the-power-of-discipline-cover.png",
 ];
 
-const SPINES = [
-  "from-sky-400 to-indigo-500",
-  "from-amber-400 to-rose-500",
-  "from-emerald-400 to-teal-600",
-  "from-fuchsia-400 to-violet-600",
-  "from-orange-400 to-red-500",
-  "from-cyan-400 to-blue-600",
-];
-
-/** A handful of jackets for the lobby and the loading shelf. Decorative only. */
-function useShelfCovers() {
-  const [covers, setCovers] = useState<ShelfCover[]>([]);
-
-  useEffect(() => {
-    let cancel = false;
-    void fetch("/api/books?sort=rating&limit=18")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { books?: Array<{ id?: string; title?: string; thumbnail?: string }> } | null) => {
-        if (cancel || !data?.books) return;
-        const next = data.books
-          .filter((book) => book.id && book.thumbnail)
-          .slice(0, 14)
-          .map((book) => ({
-            id: book.id as string,
-            title: book.title || "Book",
-            thumbnail: (book.thumbnail as string).replace(/^http:/, "https:"),
-          }));
-        setCovers(next);
-      })
-      .catch(() => {});
-    return () => {
-      cancel = true;
-    };
-  }, []);
-
-  return covers;
-}
-
-function looped(covers: ShelfCover[]) {
-  const row = covers.length >= 8 ? covers : [...covers, ...covers, ...covers];
-  return [...row, ...row];
-}
-
-function CoverFace({ cover, tall }: { cover: ShelfCover; tall?: boolean }) {
-  return (
-    <div
-      className={
-        tall
-          ? "h-40 w-[6.75rem] shrink-0 overflow-hidden rounded-lg shadow-[0_14px_30px_-18px_rgba(15,23,42,0.7)] ring-1 ring-black/10"
-          : "h-28 w-[4.6rem] shrink-0 overflow-hidden rounded-md shadow-[0_10px_24px_-16px_rgba(15,23,42,0.65)] ring-1 ring-black/10"
-      }
-    >
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={cover.thumbnail} alt="" className="h-full w-full object-cover" />
-    </div>
-  );
-}
-
-function Spine({ index, tall }: { index: number; tall?: boolean }) {
-  return (
-    <div
-      aria-hidden
-      className={`shrink-0 rounded-md bg-gradient-to-b ${SPINES[index % SPINES.length]} ${
-        tall ? "h-40 w-[6.75rem]" : "h-28 w-[4.6rem]"
-      } opacity-80 shadow-[0_10px_24px_-16px_rgba(15,23,42,0.65)]`}
-    />
-  );
-}
-
-function ShelfRow({
-  covers,
-  reverse = false,
-  duration,
-  tall = false,
-}: {
-  covers: ShelfCover[];
-  reverse?: boolean;
-  duration: string;
-  tall?: boolean;
-}) {
-  const spines = [...Array.from({ length: 8 }, (_, i) => i), ...Array.from({ length: 8 }, (_, i) => i)];
-  return (
-    <div className="overflow-hidden">
-      <div
-        className="animate-marquee flex w-max gap-3 px-1.5"
-        style={{
-          animationDuration: duration,
-          animationDirection: reverse ? "reverse" : "normal",
-        }}
-      >
-        {covers.length
-          ? looped(covers).map((cover, i) => (
-              <CoverFace key={`${cover.id}-${i}`} cover={cover} tall={tall} />
-            ))
-          : spines.map((n, i) => <Spine key={i} index={n} tall={tall} />)}
-      </div>
-    </div>
-  );
-}
-
-/** What you see while the first gist is still on its way. No cover fetches. */
-export function GistLoadingStage() {
-  return (
-    <ShelfLoadingStage
-      className="rq-reel"
-      tall
-      lines={LINES}
-      hint="Your first gist is almost open."
-    />
-  );
-}
-
-/** Signed-out gist page: a moving shelf, then a reason to come inside. */
+/** Signed-out gist page: what this place is, and the way in. */
 export function GistLobby() {
-  const covers = useShelfCovers();
-
   return (
-    <div className="rq-reel flex flex-col overflow-hidden">
-      <div aria-hidden className="shrink-0 space-y-3 py-3">
-        <ShelfRow covers={covers} duration="42s" />
-        <ShelfRow covers={[...covers].reverse()} reverse duration="52s" />
-      </div>
-
-      <div className="flex min-h-0 flex-1 items-center justify-center px-4 pb-6">
-        <div className="w-full max-w-md text-center">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-sky-600 dark:text-sky-300">
-            Free to join
-          </p>
-          <h1
-            className="mt-2 text-[1.85rem] font-semibold leading-tight tracking-tight sm:text-4xl"
-            style={{ fontFamily: "var(--font-reading-serif), Georgia, serif" }}
-          >
-            The next page is already waiting.
+    <div className="rq-paper rq-paper--page">
+      <div className="rq-paper-sheet flex flex-col items-center justify-center overflow-hidden pt-10 text-center">
+        <div className="w-full max-w-[34rem] px-6">
+          <h1 className="font-display text-[32px] font-bold leading-[1.12] layout-wide:text-[44px]">
+            {BRAND_TAGLINE}
           </h1>
-          <p className="mx-auto mt-3 max-w-[36ch] text-sm leading-relaxed text-muted">
-            Gists open on the first page. Swipe and another book is already
-            underneath. Make a free account and that shelf is picked for you.
+          <p className="mx-auto mt-4 max-w-[26rem] text-balance text-[16px] leading-relaxed text-muted layout-wide:text-[17px]">
+            Read the gist of a book, keep the lines you like, and find the ones
+            worth reading in full. It&apos;s free.
           </p>
-          <div className="mx-auto mt-5 flex max-w-xs flex-col gap-2">
+          <div className="mx-auto mt-7 flex max-w-[20rem] flex-col gap-2.5">
             <Link
               href="/register"
-              className="rounded-full px-4 py-2.5 text-sm font-bold text-white shadow-[var(--shadow-pop)]"
+              className="flex h-12 items-center justify-center rounded-full text-[15px] font-semibold text-white outline-none transition hover:brightness-105 focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--card)] active:translate-y-px"
               style={{ background: "var(--gradient-brand)" }}
             >
-              Create a free account
+              Create an account
             </Link>
             <Link
               href="/login"
-              className="rounded-full border border-border bg-card px-4 py-2.5 text-sm font-semibold hover:bg-hover"
+              className="flex h-12 items-center justify-center rounded-full border border-border text-[15px] font-semibold outline-none transition hover:bg-hover focus-visible:ring-2 focus-visible:ring-[var(--ring)] active:translate-y-px"
             >
               Sign in
             </Link>
           </div>
           <Link
             href="/explore"
-            className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-muted hover:text-foreground"
+            className="mt-5 inline-block py-1 text-[14px] text-muted underline decoration-border underline-offset-4 transition hover:text-foreground"
           >
-            <Compass size={13} aria-hidden />
-            Or browse the library first
+            Browse the library first
           </Link>
+        </div>
+
+        <div aria-hidden className="mt-10 flex justify-center gap-3 layout-wide:mt-12">
+          {SHELF.map((file) => (
+            <Image
+              key={file}
+              src={`/showcase/${file}`}
+              alt=""
+              width={80}
+              height={120}
+              className="h-[7.5rem] w-20 shrink-0 rounded-md object-cover"
+            />
+          ))}
         </div>
       </div>
     </div>

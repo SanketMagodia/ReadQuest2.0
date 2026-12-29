@@ -37,7 +37,8 @@ const nextConfig: NextConfig = {
     ],
   },
   async redirects() {
-    return [];
+    // Clubs became group chats; old links and notifications still point there.
+    return [{ source: "/clubs/:path*", destination: "/friends", permanent: false }];
   },
 };
 

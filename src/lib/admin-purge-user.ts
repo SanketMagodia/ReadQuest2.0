@@ -1,11 +1,7 @@
-import { Types } from "mongoose";
+import mongoose, { Types } from "mongoose";
 import Book from "@/models/Book";
 import BookFollow from "@/models/BookFollow";
 import BookSummary from "@/models/BookSummary";
-import Club from "@/models/Club";
-import ClubMembership from "@/models/ClubMembership";
-import ClubMessage from "@/models/ClubMessage";
-import ClubShelfEntry from "@/models/ClubShelfEntry";
 import Conversation from "@/models/Conversation";
 import DailyBookPick from "@/models/DailyBookPick";
 import Friendship from "@/models/Friendship";
@@ -19,6 +15,7 @@ import UserBookSummary from "@/models/UserBookSummary";
 import UserFollow from "@/models/UserFollow";
 import UserRecommendation from "@/models/UserRecommendation";
 import UserStreak from "@/models/UserStreak";
+import { leaveGroup } from "@/lib/dm";
 
 export type PurgeCounts = Record<string, number>;
 
@@ -27,35 +24,39 @@ function n(result: { deletedCount?: number } | null | undefined) {
 }
 
 /**
+ * Reading clubs are gone from the app but their rows are still stored, so an
+ * erased account has to be erased there too. Drop this with those collections.
+ */
+async function purgeOldClubRows(uid: Types.ObjectId) {
+  const rows = (name: string) => mongoose.connection.collection(name);
+  const owned = await rows("clubs").find({ owner: uid }).project({ _id: 1 }).toArray();
+  const club = { $in: owned.map((c) => c._id) };
+  const results = await Promise.all([
+    rows("clubmessages").deleteMany({ $or: [{ sender: uid }, { club }] }),
+    rows("clubmemberships").deleteMany({ $or: [{ user: uid }, { club }] }),
+    rows("clubshelfentries").deleteMany({ club }),
+    rows("clubs").deleteMany({ owner: uid }),
+  ]);
+  return results.reduce((sum, r) => sum + n(r), 0);
+}
+
+/**
  * Erase a reader and everything they left in the product.
  *
  * Shared catalog rows stay: books they imported keep their metadata, and
  * community gists they triggered keep the text (we only drop the `generatedBy`
- * pointer). Clubs they owned are removed with the room, because an ownerless
- * club is a leftover fake as much as the account was.
+ * pointer). Group chats they were in carry on without them or their messages.
  */
 export async function purgeUser(userId: string): Promise<PurgeCounts> {
   const uid = new Types.ObjectId(userId);
 
-  const [ownedClubs, memberships, conversations] = await Promise.all([
-    Club.find({ owner: uid }).select("_id").lean(),
-    ClubMembership.find({ user: uid }).select("club role").lean(),
-    Conversation.find({ participants: uid }).select("_id").lean(),
+  const [pairs, groups] = await Promise.all([
+    Conversation.find({ participants: uid, isGroup: { $ne: true } }).select("_id").lean(),
+    Conversation.find({ participants: uid, isGroup: true }).select("_id").lean(),
   ]);
-
-  const ownedClubIds = ownedClubs.map((c) => c._id);
-  const ownedSet = new Set(ownedClubIds.map((id) => id.toString()));
-  const memberClubIds = memberships
-    .filter((m) => !ownedSet.has(m.club.toString()))
-    .map((m) => m.club);
-  const conversationIds = conversations.map((c) => c._id);
-
-  if (memberClubIds.length) {
-    await Club.updateMany(
-      { _id: { $in: memberClubIds }, memberCount: { $gt: 0 } },
-      { $inc: { memberCount: -1 } }
-    );
-  }
+  const conversationIds = pairs.map((c) => c._id);
+  // Other people's group chats outlive the account; only a pair goes with it.
+  for (const group of groups) await leaveGroup(group._id, uid);
 
   const [
     memories,
@@ -69,14 +70,9 @@ export async function purgeUser(userId: string): Promise<PurgeCounts> {
     notifications,
     follows,
     friendships,
-    ownedClubMessages,
-    ownedClubMembers,
-    ownedClubShelf,
-    ownedClubsDeleted,
-    leftoverMemberships,
-    leftoverClubMessages,
     dmMessages,
     conversationsDeleted,
+    oldClubRows,
     userDeleted,
   ] = await Promise.all([
     Memory.deleteMany({ user: uid }),
@@ -90,26 +86,11 @@ export async function purgeUser(userId: string): Promise<PurgeCounts> {
     Notification.deleteMany({ $or: [{ recipient: uid }, { actor: uid }] }),
     UserFollow.deleteMany({ $or: [{ follower: uid }, { following: uid }] }),
     Friendship.deleteMany({ $or: [{ requester: uid }, { recipient: uid }] }),
-    ownedClubIds.length
-      ? ClubMessage.deleteMany({ club: { $in: ownedClubIds } })
-      : Promise.resolve({ deletedCount: 0 }),
-    ownedClubIds.length
-      ? ClubMembership.deleteMany({ club: { $in: ownedClubIds } })
-      : Promise.resolve({ deletedCount: 0 }),
-    ownedClubIds.length
-      ? ClubShelfEntry.deleteMany({ club: { $in: ownedClubIds } })
-      : Promise.resolve({ deletedCount: 0 }),
-    ownedClubIds.length
-      ? Club.deleteMany({ _id: { $in: ownedClubIds } })
-      : Promise.resolve({ deletedCount: 0 }),
-    ClubMembership.deleteMany({ user: uid }),
-    ClubMessage.deleteMany({ sender: uid }),
-    conversationIds.length
-      ? Message.deleteMany({ conversation: { $in: conversationIds } })
-      : Promise.resolve({ deletedCount: 0 }),
-    conversationIds.length
-      ? Conversation.deleteMany({ _id: { $in: conversationIds } })
-      : Promise.resolve({ deletedCount: 0 }),
+    Message.deleteMany({
+      $or: [{ conversation: { $in: conversationIds } }, { sender: uid }],
+    }),
+    Conversation.deleteMany({ _id: { $in: conversationIds } }),
+    purgeOldClubRows(uid),
     User.deleteOne({ _id: uid }),
   ]);
 
@@ -131,10 +112,7 @@ export async function purgeUser(userId: string): Promise<PurgeCounts> {
     notifications: n(notifications),
     follows: n(follows),
     friendships: n(friendships),
-    clubMessages: n(ownedClubMessages) + n(leftoverClubMessages),
-    clubMemberships: n(ownedClubMembers) + n(leftoverMemberships),
-    clubShelf: n(ownedClubShelf),
-    clubs: n(ownedClubsDeleted),
+    oldClubRows,
     messages: n(dmMessages),
     conversations: n(conversationsDeleted),
   };

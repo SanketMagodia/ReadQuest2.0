@@ -3,7 +3,7 @@ import { AboutContent } from "@/components/info/AboutContent";
 
 export const metadata = {
   title: pageTitle("About"),
-  description: `Learn about ${BRAND_NAME} — our vision for a reader-first book community.`,
+  description: `What ${BRAND_NAME} is, what you can do here, and how gists are made.`,
 };
 
 export default function AboutPage() {

@@ -242,8 +242,9 @@ function ConfirmRemove({
         <h2 className="mt-2 text-lg font-bold">Delete @{user.username}?</h2>
         <p className="mt-2 text-sm leading-relaxed text-muted">
           This erases the account and everything they did — shelves, memories,
-          follows, friendships, DMs, quests, gist impressions, and any club
-          they owned. Books they added stay in the catalog.
+          follows, friendships, messages, quests, and gist impressions. Groups
+          they were in carry on without them. Books they added stay in the
+          catalog.
         </p>
         <label className="mt-4 block">
           <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">

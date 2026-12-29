@@ -198,3 +198,22 @@ export async function notifyDirectMessage(args: {
     preview: trim(args.preview),
   });
 }
+
+/** Group messages only raise the chat badge; being added is worth a notice. */
+export async function notifyAddedToGroup(args: {
+  recipientId: ID;
+  actorId: ID;
+  actorName: string;
+  groupName: string;
+  conversationId: ID;
+}) {
+  return createNotification({
+    recipient: args.recipientId,
+    actor: args.actorId,
+    type: "group_added",
+    link: `/friends?chat=${args.conversationId}`,
+    message: args.groupName
+      ? `${args.actorName} added you to the group “${args.groupName}”`
+      : `${args.actorName} added you to a group chat`,
+  });
+}

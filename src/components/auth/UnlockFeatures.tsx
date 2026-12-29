@@ -25,9 +25,9 @@ export const UNLOCK_FEATURES = [
   },
   {
     icon: UsersRound,
-    short: "Clubs",
-    title: "Join a reading club",
-    hint: "One book, a chat, progress together",
+    short: "Groups",
+    title: "Start a group chat",
+    hint: "Talk books with your friends",
   },
   {
     icon: Library,
@@ -48,7 +48,7 @@ export const UNLOCK_FEATURES = [
   hint: string;
 }>;
 
-/** Tiny chip row for login/register marketing column. */
+/** Tiny chip row for the signed-out right rail. */
 export function UnlockFeaturesAuthStrip({ className }: { className?: string }) {
   return (
     <div className={cn("max-w-xl max-sm:max-w-none", className)}>
@@ -168,7 +168,7 @@ export function JoinReadquestFeedCard() {
           The shelf starts when you do
         </h2>
         <p className="mt-0.5 hidden text-[11px] leading-snug text-muted sm:block layout-wide:mt-1 layout-wide:text-[12px]">
-          Gists, clubs, and the lines you keep — picked once you have a name.
+          Gists, group chats, and the lines you keep — picked once you have a name.
         </p>
       </div>
 

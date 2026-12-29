@@ -10,7 +10,6 @@ import {
   BookmarkCheck,
   BookmarkPlus,
   CheckCircle2,
-  Grid3X3,
   Library,
   Pencil,
   CalendarDays,
@@ -29,32 +28,25 @@ import {
   MessageCircle,
   Loader2,
   RotateCcw,
-  Crown,
-  BookOpen,
-  Users,
   type LucideIcon,
 } from "lucide-react";
-import type { MemoryDTO } from "@/lib/memories";
-import { MemoryCard } from "@/components/memories/MemoryCard";
-import {
-  MemoryComposeButton,
-  MemoryComposer,
-} from "@/components/memories/MemoryComposer";
+import { MemoriesButton } from "@/components/memories/MemoriesButton";
 import {
   ProfileBookGrid,
   type ShelfBook,
 } from "@/components/profile/ProfileBookGrid";
-import { ShelfLoadingStage } from "@/components/ui/ShelfLoadingStage";
+import { BirdLoader } from "@/components/ui/BirdLoader";
 import { Reveal } from "@/components/ui/Reveal";
 import { resizeAvatar } from "@/lib/image";
+import { cn } from "@/lib/utils";
 import { useMood } from "@/components/mood/MoodProvider";
+import { MoodIcon } from "@/components/mood/MoodIcon";
 import { MoodSwitcher } from "@/components/mood/MoodSwitcher";
 import { Moon, Sun, VeiledSun } from "@/components/mood/scenery";
 import { useDm } from "@/components/dm/DmProvider";
 import { MobileAccountMenu } from "@/components/layout/MobileAccountMenu";
 import { trackFriendAction } from "@/lib/analytics-events";
 import { MOODS, MOOD_MAP, isMoodId, type MoodId } from "@/lib/moods";
-import type { ClubSummary } from "@/lib/clubs";
 
 type PublicUser = {
   id: string;
@@ -284,6 +276,9 @@ function ProfileConnect({ username }: { username: string }) {
   );
 }
 
+/** One number in the header: stacked on a phone, side by side when wide. */
+const STAT =
+  "group flex flex-col items-center gap-1 layout-wide:flex-row layout-wide:items-baseline layout-wide:gap-1.5";
 const PILL_PRIMARY =
   "inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold text-white shadow-[var(--shadow-pop)] transition active:translate-y-px disabled:opacity-60";
 const PILL_SECONDARY =
@@ -526,9 +521,6 @@ export default function ProfilePage() {
   const [profileLoadStatus, setProfileLoadStatus] =
     useState<ProfileLoadStatus>("loading");
   const [profileReloadKey, setProfileReloadKey] = useState(0);
-  const [memories, setMemories] = useState<MemoryDTO[]>([]);
-  const [memoriesLoading, setMemoriesLoading] = useState(true);
-  const [composeOpen, setComposeOpen] = useState(false);
   const [wantToRead, setWantToRead] = useState<ShelfBook[]>([]);
   const [readBooks, setReadBooks] = useState<ShelfBook[]>([]);
   const [recommendations, setRecommendations] = useState<RecommendedBook[]>([]);
@@ -545,11 +537,6 @@ export default function ProfilePage() {
   // followers/following list sheet.
   const [followerCount, setFollowerCount] = useState(0);
   const [followingCount, setFollowingCount] = useState(0);
-  /** The club this reader belongs to, badged below the header. */
-  const [profileClub, setProfileClub] = useState<ClubSummary | null>(null);
-  const [profileClubRole, setProfileClubRole] = useState<
-    "owner" | "member" | null
-  >(null);
   const [iFollow, setIFollow] = useState<boolean | null>(null);
   const [followBusy, setFollowBusy] = useState(false);
   const [peopleTab, setPeopleTab] = useState<"followers" | "following" | null>(
@@ -660,31 +647,6 @@ export default function ProfilePage() {
     };
   }, [isVisitor, username]);
 
-  // Memories are private, so they're only ever fetched for your own profile —
-  // the API would refuse anyway, but not asking keeps visitor loads lighter.
-  useEffect(() => {
-    if (!isSelf) {
-      setMemories([]);
-      setMemoriesLoading(false);
-      return;
-    }
-    let cancelled = false;
-    setMemoriesLoading(true);
-    void (async () => {
-      try {
-        const res = await fetch("/api/memories", { cache: "no-store" });
-        if (!res.ok) return;
-        const j = (await res.json()) as { memories?: MemoryDTO[] };
-        if (!cancelled) setMemories(j.memories ?? []);
-      } finally {
-        if (!cancelled) setMemoriesLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [isSelf, username]);
-
   useEffect(() => {
     const handle = username.trim();
     if (!handle) return;
@@ -731,8 +693,6 @@ export default function ProfilePage() {
 
         const ujson = (await ru.json()) as {
           user?: PublicUser;
-          club?: ClubSummary | null;
-          clubRole?: "owner" | "member" | null;
         };
         const shelf = rs.ok
           ? ((await rs.json()) as {
@@ -752,8 +712,6 @@ export default function ProfilePage() {
           return;
         }
 
-        setProfileClub(ujson.club ?? null);
-        setProfileClubRole(ujson.clubRole ?? null);
         setUser(udoc);
         setBio(udoc.bio ?? "");
         setName(udoc.name ?? "");
@@ -1203,17 +1161,7 @@ export default function ProfilePage() {
   }, [recommendations, readBooks]);
 
   if (profileLoadStatus === "loading" || (!user && profileLoadStatus === "ok")) {
-    return (
-      <ShelfLoadingStage
-        className="min-h-[min(70vh,720px)]"
-        lines={[
-          "Opening this shelf",
-          "The books are finding their places",
-          "A reader's room, just a moment",
-        ]}
-        hint="Loading profile…"
-      />
-    );
+    return <BirdLoader label="Opening profile…" />;
   }
 
   if (profileLoadStatus === "error") {
@@ -1250,6 +1198,43 @@ export default function ProfilePage() {
 
   const joined = formatJoined(user.createdAt);
 
+  const changePhoto = () => {
+    setEditing(true);
+    openFilePicker();
+  };
+
+  const resetHistory =
+    gistReset === "confirm" || gistReset === "busy" ? (
+      <span className="inline-flex h-7 items-center gap-1.5 text-[11px] font-semibold text-muted">
+        Clear viewed gists?
+        <button
+          type="button"
+          onClick={() => void resetGistHistory()}
+          disabled={gistReset === "busy"}
+          className="text-foreground underline-offset-2 hover:underline disabled:opacity-60"
+        >
+          {gistReset === "busy" ? "Clearing…" : "Reset"}
+        </button>
+        <button
+          type="button"
+          onClick={() => setGistReset("idle")}
+          disabled={gistReset === "busy"}
+          className="hover:text-foreground disabled:opacity-60"
+        >
+          Cancel
+        </button>
+      </span>
+    ) : (
+      <button
+        type="button"
+        onClick={() => setGistReset("confirm")}
+        className="inline-flex h-7 items-center gap-1.5 text-[11px] font-semibold text-muted transition hover:text-foreground"
+      >
+        <RotateCcw size={12} aria-hidden />
+        {gistReset === "done" ? "Gists can be recommended again" : "Reset gist history"}
+      </button>
+    );
+
   // Top Shelf is intentionally omitted here — the shelf itself sits right
   // below, so its count would be redundant in the numbers row.
   const stats: {
@@ -1271,15 +1256,9 @@ export default function ProfilePage() {
         />
       ) : null}
 
-      {/* ── Cover banner with the reader's own book covers fanned in ───────── */}
-      <div className="relative">
-        {/* Account actions live here on phones — the top bar gave up its avatar
-            so the bell could sit at the right edge. Kept outside the cover
-            below, whose `overflow-hidden` would clip the open menu. */}
-        <div className="absolute left-3 top-3 z-30 layout-wide:hidden">
-          <MobileAccountMenu trigger="hamburger" />
-        </div>
-
+      {/* ── Cover banner with the reader's own book covers fanned in. Not on
+          phones: the same covers stand on the shelf just below. ─────────── */}
+      <div className="relative layout-compact:hidden">
         <div
           className="relative h-36 overflow-hidden rounded-b-[28px] sm:h-48"
           style={{ background: "var(--gradient-brand)" }}
@@ -1322,43 +1301,66 @@ export default function ProfilePage() {
       </div>
 
       {/* ── Identity header ─────────────────────────────────────────────────── */}
-      <header className="px-4 sm:px-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:gap-7">
-          <div className="group relative -mt-12 h-24 w-24 shrink-0 overflow-hidden rounded-[26px] border-4 border-background bg-pill shadow-[var(--shadow-soft)] sm:-mt-16 sm:h-32 sm:w-32">
-            <AvatarImage src={user.image} initials={initials} />
+      {/* Phones flatten this into one grid: photo, name and menu on the first
+          line, then the bio, numbers, actions and small print under it. */}
+      <header className="px-2 pt-5 layout-wide:px-6 layout-wide:pt-0">
+        <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 layout-wide:flex layout-wide:items-stretch layout-wide:gap-7">
+          <div className="relative shrink-0 layout-wide:-mt-16">
+            <div className="relative h-[76px] w-[76px] overflow-hidden rounded-full bg-pill ring-1 ring-border layout-wide:h-32 layout-wide:w-32 layout-wide:rounded-[26px] layout-wide:border-4 layout-wide:border-background layout-wide:shadow-[var(--shadow-soft)] layout-wide:ring-0">
+              <AvatarImage src={user.image} initials={initials} />
+              {isSelf ? (
+                <button
+                  type="button"
+                  onClick={changePhoto}
+                  aria-label="Change profile photo"
+                  className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1 bg-black/60 py-1 text-[10px] font-semibold uppercase tracking-wide text-white transition hover:bg-black/75 layout-compact:hidden"
+                >
+                  <Camera size={11} aria-hidden /> Change
+                </button>
+              ) : null}
+            </div>
             {isSelf ? (
               <button
                 type="button"
-                onClick={() => {
-                  setEditing(true);
-                  openFilePicker();
-                }}
+                onClick={changePhoto}
                 aria-label="Change profile photo"
-                className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1 bg-black/60 py-1 text-[10px] font-semibold uppercase tracking-wide text-white transition hover:bg-black/75"
+                className="absolute -bottom-0.5 -right-1 flex h-7 w-7 items-center justify-center rounded-full border border-border bg-card text-muted transition after:absolute after:-inset-2 active:scale-95 layout-wide:hidden"
               >
-                <Camera size={11} aria-hidden /> Change
+                <Camera size={13} aria-hidden />
               </button>
             ) : null}
           </div>
 
-          <div className="min-w-0 flex-1 pt-1 sm:pt-3">
+          <div className="contents layout-wide:block layout-wide:min-w-0 layout-wide:flex-1 layout-wide:pt-3">
             {/* Name on the left, actions pinned top-right (wrap below on
                 narrow screens) — one glance tells you who + what you can do. */}
-            <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2.5">
+            <div className="contents layout-wide:flex layout-wide:flex-wrap layout-wide:items-start layout-wide:justify-between layout-wide:gap-x-3 layout-wide:gap-y-2.5">
               <div className="min-w-0">
-                <h1 className="font-display text-2xl font-bold leading-tight sm:text-[32px]">
+                <h1 className="font-display break-words text-[22px] font-bold leading-tight layout-wide:text-[32px]">
                   {user.name || `@${user.username}`}
                 </h1>
                 <p className="mt-0.5 text-sm text-muted">@{user.username}</p>
               </div>
-              <div className="flex shrink-0 flex-wrap items-center gap-2 pt-1">
+              {/* Account actions, on phones only: the top bar has no avatar.
+                  Always in the grid, so the name keeps its column. */}
+              <div className="relative z-30 -mr-2 self-start layout-wide:hidden">
+                {isSelf ? <MobileAccountMenu trigger="hamburger" /> : null}
+              </div>
+              <div
+                className={cn(
+                  "order-3 col-span-3 mt-4 grid grid-cols-2 items-center gap-2 layout-wide:mt-0 layout-wide:flex layout-wide:shrink-0 layout-wide:flex-wrap layout-wide:pt-1",
+                  "layout-compact:[&>*]:justify-center layout-compact:[&>*]:py-2.5 layout-compact:[&>*]:text-[13px]",
+                  // Pairs on a phone, with Share last; an odd one out fills the row.
+                  "layout-compact:[&>*:first-child]:order-last layout-compact:[&>*:first-child:nth-last-child(odd)]:col-span-2"
+                )}
+              >
                 <ShareProfileButton username={user.username} name={user.name} />
                 {isSelf ? (
                   <button
                     type="button"
                     onClick={() => setEditing((v) => !v)}
-                    className="inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold text-white shadow-[var(--shadow-pop)] transition active:translate-y-px"
-                    style={{ background: "var(--gradient-brand)" }}
+                    // As quiet as Share beside it on a phone.
+                    className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-4 py-2 text-xs font-semibold transition active:translate-y-px layout-wide:border-transparent layout-wide:bg-[image:var(--gradient-brand)] layout-wide:bg-origin-border layout-wide:text-white layout-wide:shadow-[var(--shadow-pop)]"
                   >
                     {editing ? (
                       <>
@@ -1406,28 +1408,28 @@ export default function ProfilePage() {
 
             {/* Inline numbers, Instagram-style. Followers/Following open the
                 people sheet; library counts jump to their section. */}
-            <div className="mt-3.5 flex flex-wrap items-center gap-x-5 gap-y-2">
+            <div className="order-2 col-span-3 mt-5 grid grid-cols-4 border-y border-border/70 py-3 layout-wide:mt-3.5 layout-wide:flex layout-wide:flex-wrap layout-wide:items-center layout-wide:gap-x-5 layout-wide:gap-y-2 layout-wide:border-0 layout-wide:py-0">
               <button
                 type="button"
                 onClick={() => setPeopleTab("followers")}
-                className="group flex items-baseline gap-1.5"
+                className={STAT}
               >
-                <span className="font-display text-lg font-black leading-none tabular-nums sm:text-xl">
+                <span className="font-display text-lg font-bold leading-none tabular-nums layout-wide:text-xl layout-wide:font-black">
                   {followerCount}
                 </span>
-                <span className="text-[12px] font-semibold text-muted group-hover:text-foreground">
+                <span className="text-[12px] text-muted group-hover:text-foreground layout-wide:font-semibold">
                   Followers
                 </span>
               </button>
               <button
                 type="button"
                 onClick={() => setPeopleTab("following")}
-                className="group flex items-baseline gap-1.5"
+                className={STAT}
               >
-                <span className="font-display text-lg font-black leading-none tabular-nums sm:text-xl">
+                <span className="font-display text-lg font-bold leading-none tabular-nums layout-wide:text-xl layout-wide:font-black">
                   {followingCount}
                 </span>
-                <span className="text-[12px] font-semibold text-muted group-hover:text-foreground">
+                <span className="text-[12px] text-muted group-hover:text-foreground layout-wide:font-semibold">
                   Following
                 </span>
               </button>
@@ -1436,25 +1438,25 @@ export default function ProfilePage() {
                   key={id}
                   type="button"
                   onClick={() => scrollToSection(id)}
-                  className="group flex items-baseline gap-1.5"
+                  className={STAT}
                 >
-                  <span className="font-display text-lg font-black leading-none tabular-nums sm:text-xl">
+                  <span className="font-display text-lg font-bold leading-none tabular-nums layout-wide:text-xl layout-wide:font-black">
                     {value}
                   </span>
-                  <span className="text-[12px] font-semibold text-muted group-hover:text-foreground">
+                  <span className="text-[12px] text-muted group-hover:text-foreground layout-wide:font-semibold">
                     {label}
                   </span>
                 </button>
               ))}
             </div>
 
-            <p className="mt-3 max-w-prose whitespace-pre-wrap text-[15px] leading-relaxed text-foreground/90">
+            <p className="order-1 col-span-3 mt-4 max-w-prose whitespace-pre-wrap text-[15px] leading-relaxed text-foreground/90 layout-wide:mt-3">
               {user.bio || (isSelf ? "Add a bio so readers know your vibe." : "Quiet reader vibes.")}
             </p>
 
             {/* One quiet meta row: mood chip + member-since. The mood
                 chip is the switcher for you, read-only for visitors. */}
-            <div className="mt-3.5 flex flex-wrap items-center gap-2">
+            <div className="order-4 col-span-3 mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 layout-wide:mt-3.5 layout-wide:justify-start layout-wide:gap-2">
               {isSelf ? (
                 <MoodSwitcher value={mood} onChange={(m) => void saveMood(m)} />
               ) : profileMood ? (
@@ -1464,79 +1466,47 @@ export default function ProfilePage() {
                 />
               ) : null}
               {joined ? (
-                <span className="inline-flex h-7 items-center gap-1.5 rounded-full bg-pill px-3 text-[11px] font-semibold uppercase tracking-wide text-muted">
-                  <CalendarDays size={12} aria-hidden />
-                  Reader since {joined}
+                <span className="inline-flex items-center gap-1.5 text-[13px] text-muted layout-wide:h-7 layout-wide:rounded-full layout-wide:bg-pill layout-wide:px-3 layout-wide:text-[11px] layout-wide:font-semibold layout-wide:uppercase layout-wide:tracking-wide">
+                  <CalendarDays size={12} aria-hidden className="layout-compact:hidden" />
+                  <span className="layout-wide:hidden">Joined {joined}</span>
+                  <span className="layout-compact:hidden">Reader since {joined}</span>
                 </span>
               ) : null}
             </div>
-            {isSelf ? (
-              <div className="mt-1.5">
-                {gistReset === "confirm" || gistReset === "busy" ? (
-                  <span className="inline-flex h-7 items-center gap-1.5 text-[11px] font-semibold text-muted">
-                    Clear viewed gists?
-                    <button
-                      type="button"
-                      onClick={() => void resetGistHistory()}
-                      disabled={gistReset === "busy"}
-                      className="text-foreground underline-offset-2 hover:underline disabled:opacity-60"
-                    >
-                      {gistReset === "busy" ? "Clearing…" : "Reset"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setGistReset("idle")}
-                      disabled={gistReset === "busy"}
-                      className="hover:text-foreground disabled:opacity-60"
-                    >
-                      Cancel
-                    </button>
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setGistReset("confirm")}
-                    className="inline-flex h-7 items-center gap-1.5 text-[11px] font-semibold text-muted transition hover:text-foreground"
-                  >
-                    <RotateCcw size={12} aria-hidden />
-                    {gistReset === "done" ? "Gists can be recommended again" : "Reset gist history"}
-                  </button>
-                )}
-              </div>
-            ) : null}
+            {/* On a phone this sits in "Edit profile" instead. */}
+            {isSelf ? <div className="mt-1.5 layout-compact:hidden">{resetHistory}</div> : null}
           </div>
         </div>
       </header>
 
-      {/* ── The club they're in ─────────────────────────────────────────────── */}
-      {profileClub ? (
-        <div className="mt-5 px-4 sm:px-6">
-          <ProfileClubCard
-            club={profileClub}
-            role={profileClubRole}
-            isSelf={isSelf}
-            signedIn={status === "authenticated"}
-          />
+      {/* Memories are private, so only the owner gets the way in. */}
+      {isSelf ? (
+        <div className="mt-5 px-2 layout-wide:px-6">
+          <MemoriesButton />
         </div>
       ) : null}
 
       {/* ── Edit form ───────────────────────────────────────────────────────── */}
+      {/* Outside the form, so "change photo" can open it before the form does. */}
+      {isSelf ? (
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/png,image/jpeg,image/webp,image/gif"
+          tabIndex={-1}
+          aria-hidden
+          className="hidden"
+          onChange={(e) => {
+            void handlePickFile(e.target.files?.[0]);
+            e.target.value = "";
+          }}
+        />
+      ) : null}
       {editing && isSelf ? (
         <form
           onSubmit={(e) => void saveProfile(e)}
           className="mt-6 space-y-5 rounded-3xl border border-border bg-card p-5 shadow-[var(--shadow-soft)] sm:p-6"
         >
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/png,image/jpeg,image/webp,image/gif"
-            className="sr-only"
-            onChange={(e) => {
-              void handlePickFile(e.target.files?.[0]);
-              if (e.target) e.target.value = "";
-            }}
-          />
-
           <div className="flex items-start gap-4">
             <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-2xl bg-pill ring-1 ring-border">
               <AvatarImage src={image} initials={initials} />
@@ -1639,6 +1609,7 @@ export default function ProfilePage() {
               Cancel
             </button>
           </div>
+          <div className="border-t border-border/70 pt-3 layout-wide:hidden">{resetHistory}</div>
         </form>
       ) : null}
 
@@ -1812,68 +1783,6 @@ export default function ProfilePage() {
         </Reveal>
       </section>
 
-      {/* ── Memories ────────────────────────────────────────────────────────
-          Private to the owner: visitors don't get the section at all, and the
-          API refuses to serve anyone else's rows regardless. */}
-      {isSelf ? (
-        <section id="memories" className="mt-6 scroll-mt-24">
-          <div className="mb-2 flex items-center justify-between gap-3 px-2">
-            <h2 className="text-sm font-semibold tracking-tight">
-              Memories
-              <span className="ml-1.5 font-medium text-muted">{memories.length}</span>
-            </h2>
-            {composeOpen ? null : (
-              <MemoryComposeButton onClick={() => setComposeOpen(true)} />
-            )}
-          </div>
-
-          <div className="px-2">
-            <MemoryComposer
-              open={composeOpen}
-              onClose={() => setComposeOpen(false)}
-              onSaved={(memory) => setMemories((prev) => [memory, ...prev])}
-            />
-          </div>
-
-          {memoriesLoading ? (
-            <div className="mt-2 flex flex-col gap-1.5 px-2">
-              {Array.from({ length: 3 }, (_, i) => (
-                <div
-                  key={i}
-                  className="h-12 rounded-xl border border-border skeleton-shimmer"
-                />
-              ))}
-            </div>
-          ) : memories.length ? (
-            <div className={`flex flex-col gap-4 px-3 py-2 ${composeOpen ? "mt-3" : ""}`}>
-              {memories.map((m) => (
-                <MemoryCard
-                  key={m.id}
-                  memory={m}
-                  onDeleted={(id) =>
-                    setMemories((prev) => prev.filter((row) => row.id !== id))
-                  }
-                  onUpdated={(memory) =>
-                    setMemories((prev) =>
-                      prev.map((row) => (row.id === memory.id ? memory : row))
-                    )
-                  }
-                />
-              ))}
-            </div>
-          ) : composeOpen ? null : (
-            <div className="mt-1">
-              <EmptyShelf
-                icon={<Grid3X3 size={18} aria-hidden />}
-                title="Nothing kept yet"
-                hint="Highlight a passage in a gist, or tap Keep a line."
-                cta={{ href: "/", label: "Open Gists" }}
-              />
-            </div>
-          )}
-        </section>
-      ) : null}
-
       <ShelfModal
         openTab={shelfModalTab}
         onClose={() => setShelfModalTab(null)}
@@ -1917,107 +1826,21 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-/**
- * The club this reader belongs to, badged on their profile. Owners get the
- * louder treatment since the club is theirs; members get the same card in a
- * quieter frame. Signed-out visitors still see it — the tap just routes them
- * to sign in, because a club room is members-only.
- */
-function ProfileClubCard({
-  club,
-  role,
-  isSelf,
-  signedIn,
-}: {
-  club: ClubSummary;
-  role: "owner" | "member" | null;
-  isSelf: boolean;
-  signedIn: boolean;
-}) {
-  const href = signedIn ? `/clubs/${club.slug}` : "/login";
-  const isOwner = role === "owner";
-  const label = isOwner
-    ? isSelf
-      ? "Your club"
-      : "Runs a club"
-    : isSelf
-      ? "You're in this club"
-      : "Reads with";
-
-  return (
-    <Link
-      href={href}
-      className={`group flex items-center gap-3 rounded-2xl border p-3.5 shadow-[var(--shadow-soft)] transition hover:-translate-y-0.5 hover:shadow-lg sm:p-4 ${
-        isOwner
-          ? "border-[var(--brand-1)]/40 bg-[color-mix(in_srgb,var(--brand-1)_7%,var(--card))]"
-          : "border-border bg-card"
-      }`}
-    >
-      <div className="h-[70px] w-[48px] shrink-0 overflow-hidden rounded-md bg-pill ring-1 ring-border/70">
-        {club.currentBook?.thumbnail ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={club.currentBook.thumbnail.replace(/^http:/, "https:")}
-            alt=""
-            loading="lazy"
-            className="h-full w-full object-cover"
-          />
-        ) : (
-          <span className="flex h-full w-full items-center justify-center text-muted">
-            <BookOpen size={16} aria-hidden />
-          </span>
-        )}
-      </div>
-
-      <div className="min-w-0 flex-1">
-        <p
-          className={`inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] ${
-            isOwner ? "text-[var(--brand-1)]" : "text-muted"
-          }`}
-        >
-          {isOwner ? (
-            <Crown size={11} aria-hidden />
-          ) : (
-            <Users size={11} aria-hidden />
-          )}
-          {label}
-        </p>
-        <h2 className="mt-0.5 truncate text-[15px] font-bold">{club.name}</h2>
-        <p className="truncate text-[12px] text-muted">
-          {club.currentBook
-            ? `Reading ${club.currentBook.title}`
-            : club.tagline || "No book on the rack yet"}
-        </p>
-      </div>
-
-      <div className="shrink-0 text-right">
-        <p className="font-display text-lg font-bold leading-none">
-          {club.memberCount}
-        </p>
-        <p className="text-[10px] uppercase tracking-wide text-muted">
-          {club.memberCount === 1 ? "member" : "members"}
-        </p>
-      </div>
-    </Link>
-  );
-}
-
 function MoodDisplayTab({ mood, name }: { mood: MoodId; name: string }) {
   const m = MOOD_MAP[mood];
   return (
     <span
-      className="relative inline-flex h-7 shrink-0 items-center gap-1.5 overflow-hidden rounded-full border border-border px-3"
+      className="relative inline-flex h-7 shrink-0 items-center gap-1.5 layout-wide:overflow-hidden layout-wide:rounded-full layout-wide:border layout-wide:border-border layout-wide:px-3"
       title={`${name}’s mood: ${m.label} — ${m.blurb}`}
     >
       <span
         aria-hidden
-        className="absolute inset-0"
+        className="absolute inset-0 layout-compact:hidden"
         style={{ background: `linear-gradient(135deg, ${m.swatch[0]} 0%, ${m.swatch[1]} 100%)`, opacity: 0.18 }}
       />
-      <span aria-hidden className="relative text-sm leading-none">
-        {m.emoji}
-      </span>
-      <span className="relative max-w-40 truncate text-[11px] font-bold uppercase tracking-wide">
+      <MoodIcon mood={mood} size={14} className="relative shrink-0" />
+      <span className="relative truncate text-[13px] layout-wide:max-w-40 layout-wide:text-[11px] layout-wide:font-bold layout-wide:uppercase layout-wide:tracking-wide">
+        <span className="text-muted layout-wide:hidden">Mood: </span>
         {m.label}
       </span>
     </span>
@@ -2054,9 +1877,9 @@ function MoodThemeBanner({
       />
       <span
         aria-hidden
-        className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-background/70 text-lg leading-none shadow-sm"
+        className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-background/70 shadow-sm"
       >
-        {m.emoji}
+        <MoodIcon mood={mood} size={18} />
       </span>
       <p className="relative min-w-0 flex-1 text-[13px] leading-snug">
         <span className="font-semibold">

@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import connectDB from "@/lib/db";
 import User from "@/models/User";
 import { registerSchema } from "@/lib/validators";
+import { hasDottedGmail, looksScrambled } from "@/lib/spam-account";
 
 export async function POST(req: Request) {
   try {
@@ -16,6 +17,12 @@ export async function POST(req: Request) {
     }
 
     const { username, password, email, name } = parsed.data;
+    if (looksScrambled(username) || looksScrambled(name ?? "")) {
+      return NextResponse.json({ error: "Unreadable username" }, { status: 400 });
+    }
+    if (hasDottedGmail(email ?? "")) {
+      return NextResponse.json({ error: "Too many dots in email" }, { status: 400 });
+    }
     await connectDB();
 
     const existing = await User.findOne({
