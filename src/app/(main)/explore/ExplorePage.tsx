@@ -46,6 +46,7 @@ import {
 } from "@/components/explore/VibeRecommender";
 import { trackSearch, trackVibeRecommend } from "@/lib/analytics-events";
 import { readCache, writeCache } from "@/lib/client-cache";
+import { fetchRetry } from "@/lib/fetch-retry";
 
 type BookRow = {
   id: string;
@@ -225,7 +226,7 @@ export default function ExplorePage() {
         setLoadingMore(true);
       }
 
-      const res = await fetch(`/api/books?${params}`, { cache: "no-store" });
+      const res = await fetchRetry(`/api/books?${params}`);
       if (seq !== seqRef.current) return;
       const data = (await res.json().catch(() => ({}))) as {
         books?: BookRow[];

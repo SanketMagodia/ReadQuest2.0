@@ -137,7 +137,7 @@ export function MessagesBubble() {
           // A gist fills the phone screen, so there the button keeps to the
           // page-count row instead of covering the end of the last line.
           isGistPage(pathname)
-            ? "bottom-[calc(4.6rem+env(safe-area-inset-bottom,0px))] h-10 w-10"
+            ? "bottom-[calc(3.85rem+env(safe-area-inset-bottom,0px))] h-10 w-10"
             : "bottom-[5.5rem] h-14 w-14"
         )}
         style={{ background: "var(--gradient-brand)" }}

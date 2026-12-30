@@ -24,6 +24,7 @@ import { ago } from "@/lib/ago";
 import { trackFriendAction } from "@/lib/analytics-events";
 import { readCache, writeCache } from "@/lib/client-cache";
 import type { InboxRow } from "@/lib/dm";
+import { getJson } from "@/lib/fetch-retry";
 import type { RelationshipStatus } from "@/lib/friends";
 import { cn } from "@/lib/utils";
 
@@ -58,15 +59,6 @@ const SOLID =
 const QUIET =
   "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-pill px-4 py-2 text-[13px] font-semibold transition hover:bg-hover disabled:opacity-60";
 
-async function getJson<T>(url: string): Promise<T | null> {
-  try {
-    const res = await fetch(url, { cache: "no-store" });
-    return res.ok ? ((await res.json()) as T) : null;
-  } catch {
-    return null;
-  }
-}
-
 /** Sends a change; hands back the reply, or the error to show. */
 async function send<T>(url: string, method: string, body?: unknown) {
   try {
@@ -94,7 +86,7 @@ export function FriendsClient() {
   const [requests, setRequests] = useState(
     () => readCache<RequestLists>("friends:requests") ?? null
   );
-  const [groups, setGroups] = useState<InboxRow[] | null>(null);
+  const [groups, setGroups] = useState(() => readCache<InboxRow[]>("friends:groups") ?? null);
   const [failed, setFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -124,9 +116,10 @@ export function FriendsClient() {
   }, [refresh]);
 
   useEffect(() => {
-    void getJson<{ conversations: InboxRow[] }>("/api/conversations?groups=1").then((d) =>
-      setGroups((prev) => d?.conversations ?? prev ?? [])
-    );
+    void getJson<{ conversations: InboxRow[] }>("/api/conversations?groups=1").then((d) => {
+      if (d) writeCache("friends:groups", d.conversations);
+      setGroups((prev) => d?.conversations ?? prev ?? []);
+    });
   }, [inboxRev]);
 
   // Links from notifications and the chat bubble land on the right thing.

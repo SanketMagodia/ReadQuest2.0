@@ -6,18 +6,20 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useRef,
   useState,
   type ReactNode,
 } from "react";
 import { useTheme } from "next-themes";
 import { useSession } from "next-auth/react";
 import {
+  DEFAULT_GUEST_MOOD,
+  GUEST_MOOD_KEY,
   MOOD_CACHE_KEY,
   MOOD_MAP,
   MOOD_VAR_KEYS,
   MOOD_VARS_CACHE_KEY,
   isMoodId,
+  moodVars,
   type MoodId,
 } from "@/lib/moods";
 
@@ -25,15 +27,19 @@ type MoodValue = "" | MoodId;
 
 type MoodContextValue = {
   /**
-   * The reader's own mood, which themes the whole app for them: their saved
-   * mood when signed in, the light/dark-matched default when browsing as a
-   * guest.
+   * The reader's own mood, which themes the whole app for them: the one on
+   * their account when signed in, the one on this device when signed out.
    */
   ownMood: MoodValue;
   /** The mood currently painted on screen (preview overrides own). */
   activeMood: MoodValue;
   /** Update own mood locally after saving it on the server. */
   setOwnMood: (mood: MoodValue) => void;
+  /**
+   * The reader chose a mood: shows it at once, then keeps it on their account,
+   * or on this device when signed out.
+   */
+  chooseMood: (mood: MoodValue) => Promise<void>;
   /**
    * Temporarily theme the app to another reader's mood (e.g. while viewing
    * their profile). Pass null to drop the preview and fall back to own mood.
@@ -63,26 +69,46 @@ function cacheMood(mood: MoodValue, vars: Record<string, string> | null) {
   }
 }
 
-function readCachedMood(): MoodValue {
+function readMood(key: string): MoodValue {
   try {
-    const m = localStorage.getItem(MOOD_CACHE_KEY);
+    const m = localStorage.getItem(key);
     return isMoodId(m) ? m : "";
   } catch {
     return "";
   }
 }
 
+function keepGuestMood(mood: MoodValue) {
+  try {
+    if (mood) localStorage.setItem(GUEST_MOOD_KEY, mood);
+    else localStorage.removeItem(GUEST_MOOD_KEY);
+  } catch {
+    // Storage disabled: the choice lasts until the page is reloaded.
+  }
+}
+
+async function saveMood(mood: MoodValue) {
+  try {
+    const res = await fetch("/api/me", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mood }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 function paintMood(mood: MoodValue) {
   const el = document.documentElement;
-  const def = mood ? MOOD_MAP[mood as MoodId] : null;
-  if (!def) {
+  if (!mood) {
     for (const key of MOOD_VAR_KEYS) el.style.removeProperty(key);
     el.removeAttribute("data-mood");
     cacheMood("", null);
     return;
   }
-  // A mood forces its own light/dark mode, so use that variant's palette.
-  const vars = def.theme === "dark" ? def.dark : def.light;
+  const vars = moodVars(mood);
   for (const [key, value] of Object.entries(vars)) {
     el.style.setProperty(key, value);
   }
@@ -90,16 +116,11 @@ function paintMood(mood: MoodValue) {
   cacheMood(mood, vars);
 }
 
-// Default moods for unauthenticated visitors — matched to their light/dark pref.
-const GUEST_DARK_MOOD: MoodId = "midnight-lamp";
-const GUEST_LIGHT_MOOD: MoodId = "beach-drift";
-
 export function MoodProvider({ children }: { children: ReactNode }) {
-  const { theme, resolvedTheme, setTheme } = useTheme();
+  const { setTheme } = useTheme();
   const { status } = useSession();
-  const [savedMood, setSavedMood] = useState<MoodValue>("");
+  const [ownMood, setOwnMood] = useState<MoodValue>("");
   const [preview, setPreview] = useState<MoodValue | null>(null);
-  const [hydrated, setHydrated] = useState(false);
   /**
    * False until the mood is actually known. `status` sits on "loading" on
    * every hard refresh and again whenever NextAuth revalidates the session,
@@ -107,59 +128,18 @@ export function MoodProvider({ children }: { children: ReactNode }) {
    * palette and flip light/dark mid-navigation.
    */
   const [resolved, setResolved] = useState(false);
-  const isGuest = status === "unauthenticated";
-
-  useEffect(() => {
-    setHydrated(true);
-    // Whatever MoodPrePaint already put on screen, so React agrees with it.
-    const cached = readCachedMood();
-    if (cached) setSavedMood(cached);
-  }, []);
-
-  /**
-   * Guests have no saved mood, so they get a palette that mirrors their
-   * light/dark choice.
-   *
-   * Derived during render rather than stored: writing it to state from an
-   * effect keyed on `resolvedTheme` closed a loop, because the mood then drove
-   * `setTheme`, which drove `resolvedTheme`, which re-ran the effect. Toggling
-   * the theme while logged out blew the update-depth limit. The theme has to
-   * stay the single source of truth here.
-   *
-   * Empty until after hydration: next-themes reads localStorage on the client
-   * and is empty on the server, so using `resolvedTheme` on the first paint
-   * would mount MoodAtmosphere on one side only.
-   */
-  const guestMood: MoodValue =
-    !hydrated || !resolvedTheme
-      ? ""
-      : resolvedTheme === "dark"
-        ? GUEST_DARK_MOOD
-        : GUEST_LIGHT_MOOD;
-
-  const ownMood: MoodValue = isGuest ? guestMood : savedMood;
   const activeMood: MoodValue = preview ?? ownMood;
 
-  /**
-   * The mood someone actually picked, as opposed to the guest default. Only
-   * this one is allowed to force a light/dark mode — the guest default is
-   * derived *from* the theme, so pushing it back would be circular.
-   */
-  const chosenMood: MoodValue = preview ?? (isGuest ? "" : savedMood);
-
-  // Remember the reader's own theme choice while no chosen mood is overriding
-  // it, so we can restore it when the last one clears — e.g. a logged-out
-  // visitor leaving a moody profile returns to their toggle setting.
-  const restoreThemeRef = useRef<string | undefined>(theme);
   useEffect(() => {
-    if (resolved && !chosenMood) restoreThemeRef.current = theme;
-  }, [theme, chosenMood, resolved]);
+    // Whatever MoodPrePaint already put on screen, so React agrees with it.
+    const cached = readMood(MOOD_CACHE_KEY);
+    if (cached) setOwnMood(cached);
+  }, []);
 
-  // Load the signed-in reader's saved mood so the whole app reflects it.
   useEffect(() => {
     if (status === "loading") return;
     if (status !== "authenticated") {
-      setSavedMood("");
+      setOwnMood(readMood(GUEST_MOOD_KEY) || DEFAULT_GUEST_MOOD);
       setResolved(true);
       return;
     }
@@ -168,12 +148,26 @@ export function MoodProvider({ children }: { children: ReactNode }) {
       .then((r) => (r.ok ? r.json() : null))
       .then((data: { user?: { mood?: string } } | null) => {
         if (!alive) return;
-        const m = data?.user?.mood;
-        setSavedMood(isMoodId(m) ? m : "");
+        // No answer: keep whatever is painted rather than snapping to default.
+        if (data?.user) {
+          const m = data.user.mood;
+          const picked = readMood(GUEST_MOOD_KEY);
+          if (isMoodId(m)) {
+            setOwnMood(m);
+          } else {
+            // Nothing on the account yet: what they picked before signing in
+            // comes along. Only once, so clearing it later sticks.
+            setOwnMood(picked);
+            if (picked) {
+              void saveMood(picked).then((ok) => {
+                if (ok) keepGuestMood("");
+              });
+            }
+          }
+        }
         setResolved(true);
       })
       .catch(() => {
-        // Keep whatever is already painted rather than snapping to default.
         if (alive) setResolved(true);
       });
     return () => {
@@ -188,24 +182,34 @@ export function MoodProvider({ children }: { children: ReactNode }) {
     paintMood(activeMood);
   }, [activeMood, resolved]);
 
-  // Kept separate from painting: a chosen mood also dictates light/dark, and
-  // when it clears we hand the reader their own setting back.
+  // Kept separate from painting: a mood also dictates light or dark. Without
+  // one, the reader's device decides.
   useEffect(() => {
     if (!resolved) return;
-    if (chosenMood) {
-      setTheme(MOOD_MAP[chosenMood as MoodId].theme);
-    } else if (restoreThemeRef.current) {
-      setTheme(restoreThemeRef.current);
-    }
-  }, [chosenMood, setTheme, resolved]);
+    setTheme(activeMood ? MOOD_MAP[activeMood].theme : "system");
+  }, [activeMood, setTheme, resolved]);
 
   const previewMood = useCallback((mood: MoodValue | null) => {
     setPreview(mood);
   }, []);
 
+  const chooseMood = useCallback(
+    async (mood: MoodValue) => {
+      // On someone's profile their mood is showing; the reader's pick wins.
+      setPreview(null);
+      setOwnMood(mood);
+      if (status !== "authenticated") {
+        keepGuestMood(mood);
+        return;
+      }
+      if (!(await saveMood(mood))) setOwnMood(ownMood);
+    },
+    [ownMood, status]
+  );
+
   const value = useMemo<MoodContextValue>(
-    () => ({ ownMood, activeMood, setOwnMood: setSavedMood, previewMood }),
-    [ownMood, activeMood, previewMood]
+    () => ({ ownMood, activeMood, setOwnMood, chooseMood, previewMood }),
+    [ownMood, activeMood, chooseMood, previewMood]
   );
 
   return <MoodContext.Provider value={value}>{children}</MoodContext.Provider>;

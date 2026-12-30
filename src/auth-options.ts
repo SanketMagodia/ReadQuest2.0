@@ -92,10 +92,14 @@ export const authOptions: NextAuthOptions = {
         session.user.username = typeof token.username === "string" ? token.username : "";
         session.user.role = token.role === "admin" ? "admin" : "user";
         if (id) {
-          await connectDB();
-          const u = await User.findById(id).select("image").lean();
-          if (u && typeof (u as { image?: string }).image === "string") {
-            session.user.image = (u as { image: string }).image;
+          // Only a picture: NextAuth deletes the sign-in cookie if this throws,
+          // so a database hiccup here would sign the reader out.
+          try {
+            await connectDB();
+            const u = await User.findById(id).select("image").lean<{ image?: string }>();
+            if (typeof u?.image === "string") session.user.image = u.image;
+          } catch (e) {
+            console.warn("[auth] could not load avatar", e);
           }
         }
       }

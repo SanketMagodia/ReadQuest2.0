@@ -5,7 +5,7 @@ import Link from "next/link";
 import { X } from "lucide-react";
 import { OpenBook } from "@/components/auth/OpenBook";
 import { TheGistClubLogo } from "@/components/brand/TheGistClubLogo";
-import { ThemeToggle } from "@/components/layout/theme-toggle";
+import { MoodMenu } from "@/components/mood/MoodMenu";
 import { useMood } from "@/components/mood/MoodProvider";
 import { MoodSky, moodLightVars } from "@/components/mood/MoodSky";
 
@@ -30,10 +30,10 @@ export function AuthFrame({ children }: { children: ReactNode }) {
     >
       {activeMood ? <MoodSky key={activeMood} mood={activeMood} /> : null}
 
-      <header className="flex h-16 shrink-0 items-center justify-between px-4 layout-wide:px-7">
+      <header className="relative z-10 flex h-16 shrink-0 items-center justify-between px-4 layout-wide:px-7">
         <TheGistClubLogo height={36} priority />
         <div className="flex items-center gap-1">
-          <ThemeToggle className="border-transparent bg-transparent shadow-none" />
+          <MoodMenu variant="bar" />
           <Link
             href="/"
             aria-label="Close and go to the home page"

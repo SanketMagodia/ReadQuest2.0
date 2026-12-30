@@ -6,6 +6,7 @@ import { ArrowDownUp, ChevronDown, ChevronLeft, Loader2, Search, Shuffle, X } fr
 import { MemoryCard } from "@/components/memories/MemoryCard";
 import { MemoryComposeButton, MemoryComposer } from "@/components/memories/MemoryComposer";
 import { MY_SPACE } from "@/lib/brand";
+import { getJson } from "@/lib/fetch-retry";
 import { onKept } from "@/lib/keep-line";
 import type { MemoryDTO } from "@/lib/memories";
 import { cn } from "@/lib/utils";
@@ -24,14 +25,8 @@ type Results = {
 const CONTROL =
   "inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card px-3.5 text-[13px] font-semibold transition hover:bg-hover disabled:opacity-60";
 
-async function getJson<T>(params: URLSearchParams, signal?: AbortSignal): Promise<T | null> {
-  try {
-    const res = await fetch(`/api/memories?${params}`, { cache: "no-store", signal });
-    return res.ok ? ((await res.json()) as T) : null;
-  } catch {
-    return null;
-  }
-}
+const getMemories = <T,>(params: URLSearchParams, signal?: AbortSignal) =>
+  getJson<T>(`/api/memories?${params}`, { signal });
 
 /** Everything a reader has kept, with ways to find a line again. */
 export function MemoriesClient({ username }: { username: string }) {
@@ -67,7 +62,7 @@ export function MemoriesClient({ username }: { username: string }) {
 
   useEffect(() => {
     const stop = new AbortController();
-    void getJson<Omit<Results, "key">>(new URLSearchParams(query), stop.signal).then((data) => {
+    void getMemories<Omit<Results, "key">>(new URLSearchParams(query), stop.signal).then((data) => {
       if (stop.signal.aborted) return;
       setResults(
         data
@@ -80,7 +75,7 @@ export function MemoriesClient({ username }: { username: string }) {
 
   useEffect(() => {
     const stop = new AbortController();
-    void getJson<{ books: KeptBook[] }>(new URLSearchParams({ view: "books" }), stop.signal).then(
+    void getMemories<{ books: KeptBook[] }>(new URLSearchParams({ view: "books" }), stop.signal).then(
       (data) => {
         if (data && !stop.signal.aborted) setBooks(data.books);
       }
@@ -101,7 +96,7 @@ export function MemoriesClient({ username }: { username: string }) {
     setLoadingMore(true);
     const next = new URLSearchParams(query);
     next.set("cursor", results.nextCursor);
-    const data = await getJson<Omit<Results, "key">>(next);
+    const data = await getMemories<Omit<Results, "key">>(next);
     setLoadingMore(false);
     if (!data) return;
     // The search may have changed while this was on its way.
@@ -117,7 +112,7 @@ export function MemoriesClient({ username }: { username: string }) {
     setPicking(true);
     // Another go when it lands on the one already showing.
     for (let i = 0; i < 3; i++) {
-      const data = await getJson<{ memory: MemoryDTO | null }>(
+      const data = await getMemories<{ memory: MemoryDTO | null }>(
         new URLSearchParams({ view: "random" })
       );
       if (!data?.memory) break;

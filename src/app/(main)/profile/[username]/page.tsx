@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
+import { readCache, writeCache } from "@/lib/client-cache";
+import { fetchRetry, getJson } from "@/lib/fetch-retry";
 import {
   Bookmark,
   BookmarkCheck,
@@ -511,6 +513,15 @@ function PeopleModal({
   );
 }
 
+type ProfileShelf = {
+  counts?: ShelfCounts;
+  wantToRead?: ShelfBook[];
+  read?: ShelfBook[];
+  recommendations?: RecommendedBook[];
+  following?: ShelfBook[];
+};
+type ProfileSnapshot = { user: PublicUser; shelf: ProfileShelf | null };
+
 export default function ProfilePage() {
   const params = useParams<{ username: string }>();
   const username = typeof params?.username === "string" ? params.username : "";
@@ -549,6 +560,10 @@ export default function ProfilePage() {
   const [myReadIds, setMyReadIds] = useState<Set<string>>(new Set());
   const [myFollowIds, setMyFollowIds] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState(false);
+  const editingRef = useRef(false);
+  useEffect(() => {
+    editingRef.current = editing;
+  }, [editing]);
   const [bio, setBio] = useState("");
   const [name, setName] = useState("");
   const [image, setImage] = useState("");
@@ -652,95 +667,68 @@ export default function ProfilePage() {
     if (!handle) return;
 
     let cancelled = false;
-    setProfileLoadStatus("loading");
-    setUser(null);
+    const cacheKey = `profile:${handle.toLowerCase()}`;
+    const api = `/api/users/${encodeURIComponent(handle)}`;
 
-    async function fetchUserProfile(attempts = 3): Promise<Response> {
-      let last: Response | null = null;
-      for (let i = 0; i < attempts; i++) {
-        if (cancelled) throw new DOMException("Aborted", "AbortError");
-        const res = await fetch(
-          `/api/users/${encodeURIComponent(handle)}`,
-          { cache: "no-store" }
-        );
-        if (res.status === 404 || res.ok) return res;
-        last = res;
-        if (i < attempts - 1) {
-          await new Promise((r) => setTimeout(r, 350 * (i + 1)));
-        }
+    function show({ user: udoc, shelf }: ProfileSnapshot) {
+      setUser(udoc);
+      // A quiet refresh must not wipe what's being typed.
+      if (!editingRef.current) {
+        setBio(udoc.bio ?? "");
+        setName(udoc.name ?? "");
+        setImage(udoc.image ?? "");
       }
-      return last!;
+      setMood(isMoodId(udoc.mood) ? udoc.mood : "");
+      setFollowerCount(udoc.followerCount ?? 0);
+      setFollowingCount(udoc.followingCount ?? 0);
+      setWantToRead(shelf?.wantToRead ?? []);
+      setReadBooks(shelf?.read ?? []);
+      setRecommendations(
+        [...(shelf?.recommendations ?? [])].sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99))
+      );
+      setFollowing(shelf?.following ?? []);
+      setCounts(
+        shelf?.counts ?? {
+          wantToRead: shelf?.wantToRead?.length ?? 0,
+          read: shelf?.read?.length ?? 0,
+          following: shelf?.following?.length ?? 0,
+          recommendations: shelf?.recommendations?.length ?? 0,
+        }
+      );
+      setProfileLoadStatus("ok");
+    }
+
+    // A profile this visit already opened shows at once and refreshes quietly.
+    const seen = readCache<ProfileSnapshot>(cacheKey);
+    if (seen) show(seen);
+    else {
+      setProfileLoadStatus("loading");
+      setUser(null);
     }
 
     async function load() {
       try {
-        const [ru, rs] = await Promise.all([
-          fetchUserProfile(),
-          fetch(`/api/users/${encodeURIComponent(handle)}/shelf`, {
-            cache: "no-store",
-          }),
+        const [ru, shelf] = await Promise.all([
+          fetchRetry(api),
+          getJson<ProfileShelf>(`${api}/shelf`),
         ]);
         if (cancelled) return;
-
         if (ru.status === 404) {
           setProfileLoadStatus("not_found");
           return;
         }
-        if (!ru.ok) {
-          setProfileLoadStatus("error");
-          return;
-        }
-
-        const ujson = (await ru.json()) as {
-          user?: PublicUser;
-        };
-        const shelf = rs.ok
-          ? ((await rs.json()) as {
-              counts?: ShelfCounts;
-              wantToRead?: ShelfBook[];
-              read?: ShelfBook[];
-              recommendations?: RecommendedBook[];
-              following?: ShelfBook[];
-            })
-          : null;
-
+        if (!ru.ok) throw new Error(`HTTP ${ru.status}`);
+        const udoc = ((await ru.json()) as { user?: PublicUser }).user;
         if (cancelled) return;
-
-        const udoc = ujson.user ?? null;
         if (!udoc) {
           setProfileLoadStatus("not_found");
           return;
         }
-
-        setUser(udoc);
-        setBio(udoc.bio ?? "");
-        setName(udoc.name ?? "");
-        setImage(udoc.image ?? "");
-        setMood(isMoodId(udoc.mood) ? udoc.mood : "");
-        setFollowerCount(udoc.followerCount ?? 0);
-        setFollowingCount(udoc.followingCount ?? 0);
-        setWantToRead(shelf?.wantToRead ?? []);
-        setReadBooks(shelf?.read ?? []);
-        setRecommendations(
-          (shelf?.recommendations ?? []).sort(
-            (a, b) => (a.rank ?? 99) - (b.rank ?? 99)
-          )
-        );
-        setFollowing(shelf?.following ?? []);
-        setCounts(
-          shelf?.counts ?? {
-            wantToRead: shelf?.wantToRead?.length ?? 0,
-            read: shelf?.read?.length ?? 0,
-            following: shelf?.following?.length ?? 0,
-            recommendations: shelf?.recommendations?.length ?? 0,
-          }
-        );
-        setProfileLoadStatus("ok");
-      } catch (err) {
-        if (cancelled || (err instanceof DOMException && err.name === "AbortError")) {
-          return;
-        }
-        setProfileLoadStatus("error");
+        const fresh = { user: udoc, shelf: shelf ?? seen?.shelf ?? null };
+        writeCache<ProfileSnapshot>(cacheKey, fresh);
+        show(fresh);
+      } catch {
+        if (!cancelled && !seen) setProfileLoadStatus("error");
       }
     }
     void load();
@@ -748,6 +736,15 @@ export default function ProfilePage() {
       cancelled = true;
     };
   }, [username, profileReloadKey]);
+
+  // Edits made here are part of what coming back shows.
+  useEffect(() => {
+    const cacheKey = `profile:${username.toLowerCase()}`;
+    const seen = readCache<ProfileSnapshot>(cacheKey);
+    if (user && seen && seen.user.username === user.username) {
+      writeCache<ProfileSnapshot>(cacheKey, { ...seen, user });
+    }
+  }, [user, username]);
 
   async function saveProfile(e: React.FormEvent) {
     e.preventDefault();

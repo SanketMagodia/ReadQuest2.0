@@ -47,7 +47,7 @@ export function KeepLineBubble() {
   // Beside the chat button on a phone's gist, above it everywhere else: up
   // there it would sit on the last lines of the text.
   const spot = isGistPage(pathname)
-    ? "bottom-[calc(4.6rem+env(safe-area-inset-bottom,0px))] right-16 h-10 w-10"
+    ? "bottom-[calc(3.85rem+env(safe-area-inset-bottom,0px))] right-16 h-10 w-10"
     : "bottom-[9.6rem] right-[1.375rem] h-11 w-11";
 
   return (

@@ -15,6 +15,7 @@ import { BirdLoader } from "@/components/ui/BirdLoader";
 import { GistLobby } from "./GistGate";
 import { trackReelAction } from "@/lib/analytics-events";
 import { readCache, writeCache } from "@/lib/client-cache";
+import { fetchRetry } from "@/lib/fetch-retry";
 import type { ReelCard as ReelCardData } from "@/lib/reel";
 import { OpenBookMark } from "@/components/memories/OpenBookMark";
 import { ReelCard } from "./ReelCard";
@@ -155,7 +156,7 @@ export function BookReel({
       if (kind === "random") params.set("random", "1");
       if (kind === "related" && relatedTo) params.set("related", relatedTo);
       const qs = params.toString();
-      const res = await fetch(`/api/reel${qs ? `?${qs}` : ""}`, { cache: "no-store" });
+      const res = await fetchRetry(`/api/reel${qs ? `?${qs}` : ""}`);
       if (!res.ok) return null;
       const j = (await res.json()) as { cards: ReelCardData[] };
       return j.cards ?? [];
@@ -397,7 +398,7 @@ export function BookReel({
         <span className="rq-sheet-paper" />
       </div>
       {backHref ? (
-        <div className="shrink-0 border-b border-border/70 px-2 py-1.5">
+        <div className="shrink-0 border-border/70 px-2 py-1.5 layout-wide:border-b">
           <Link
             href={backHref}
             className="inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold text-muted transition hover:bg-hover hover:text-foreground"
@@ -408,8 +409,8 @@ export function BookReel({
         </div>
       ) : null}
       {randomMode ? (
-        <div className="shrink-0 border-b border-border/70 px-4 py-2.5 text-center">
-          <p className="text-sm font-semibold">
+        <div className="shrink-0 border-border/70 px-5 pt-3 text-center layout-wide:border-b layout-wide:px-4 layout-wide:py-2.5">
+          <p className="text-xs font-semibold layout-wide:text-sm">
             {relatedTo
               ? "That's the close matches."
               : "You've seen everything we have."}

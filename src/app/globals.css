@@ -19,7 +19,7 @@
   --topbar-h: 3.25rem;
   /* Compact bottom nav: icon row + label + safe area. The home gist
      stream and `main`'s padding both use this so Skip sits on the nav. */
-  --bottomnav-h: calc(4.75rem + env(safe-area-inset-bottom, 0px));
+  --bottomnav-h: calc(4rem + env(safe-area-inset-bottom, 0px));
 
   --bg: #fafaf9;
   --bg-subtle: #f4f4f5;
@@ -763,8 +763,8 @@ h1,
    two panels with a tonal step between them. */
 .rq-frost {
   background: color-mix(in srgb, var(--bg) 88%, transparent);
-  backdrop-filter: blur(12px) saturate(1.05);
   -webkit-backdrop-filter: blur(12px) saturate(1.05);
+  backdrop-filter: blur(12px) saturate(1.05);
 }
 .dark .rq-frost {
   background: color-mix(in srgb, var(--bg) 82%, transparent);
@@ -773,7 +773,9 @@ h1,
 /* ── Liquid glass navigation ───────────────────────────────────────────────
    Shared by the sidebar and the phone bottom bar. `.rq-lens` is the dense drop
    of glass behind the current item, `.rq-glass-item` carries the hover film,
-   and `.rq-glass-bar` is the thin glass of the floating bottom bar. */
+   and `.rq-glass-bar` is the thin glass of the floating bottom bar.
+   Always write `-webkit-backdrop-filter` before `backdrop-filter`: the other
+   way round, the production build drops the standard one and only Safari blurs. */
 :root {
   --glass-bar: color-mix(in srgb, var(--card) 66%, transparent);
   --glass-edge: color-mix(in srgb, var(--fg) 10%, transparent);
@@ -797,25 +799,31 @@ h1,
   box-shadow:
     inset 0 1px 0 color-mix(in srgb, var(--glass-shine) 60%, transparent),
     0 14px 34px -14px var(--glass-drop);
-  backdrop-filter: blur(22px) saturate(1.8);
   -webkit-backdrop-filter: blur(22px) saturate(1.8);
+  backdrop-filter: blur(22px) saturate(1.8);
 }
-/* Over a gist: a thin sheet of liquid. Little tint and a light blur, so the
-   next cover's colours and words move behind it. */
+/* Over a gist: a matte sheet of glass. Tinted enough to read the labels, thin
+   enough that the next cover's colours still move behind it. */
 .rq-glass-bar--clear {
   background:
     linear-gradient(
       180deg,
-      color-mix(in srgb, var(--glass-shine) 34%, transparent),
-      transparent 42%
+      color-mix(in srgb, var(--glass-shine) 20%, transparent),
+      transparent 46%
     ),
-    color-mix(in srgb, var(--card) 22%, transparent);
+    color-mix(in srgb, var(--card) 48%, transparent);
   box-shadow:
     inset 0 1px 0 color-mix(in srgb, var(--glass-shine) 80%, transparent),
     inset 0 -10px 18px -14px color-mix(in srgb, var(--glass-shine) 70%, transparent),
     0 14px 34px -14px var(--glass-drop);
-  backdrop-filter: blur(7px) saturate(1.9);
-  -webkit-backdrop-filter: blur(7px) saturate(1.9);
+  -webkit-backdrop-filter: blur(12px) saturate(1.7);
+  backdrop-filter: blur(12px) saturate(1.7);
+}
+/* Without blur, the page behind would show through sharp. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .rq-glass-bar {
+    background: color-mix(in srgb, var(--card) 92%, transparent);
+  }
 }
 @media (prefers-reduced-transparency: reduce) {
   .rq-glass-bar {
@@ -1839,14 +1847,14 @@ html[data-nav-dock] .rq-sidebar:not([data-docked]) .rq-side-label {
    holds the reel; `.rq-sheet` behind it draws the paper and its stack. */
 [data-mood-sky] .rq-reel-frame,
 [data-mood-sky] :not(.rq-reel-frame) > .rq-reel {
-  --sheet-gap: 1rem;
-  --sheet-r: 28px;
+  --sheet-gap: 0.5rem;
+  --sheet-r: 24px;
   /* Scrims inside mix from --bg, so they match it. */
   --bg: var(--card);
   position: relative;
   height: calc(100dvh - var(--topbar-h) - var(--bottomnav-h) - var(--sheet-gap));
-  /* Phones: out to both screen edges, over the shell's own gutters. */
-  margin: var(--sheet-gap) -0.75rem 0;
+  /* Phones: over the shell's own gutters, to 8px short of each screen edge. */
+  margin: var(--sheet-gap) -0.25rem 0;
 }
 [data-mood-sky] .rq-reel-frame {
   height: calc(100dvh - var(--topbar-h) - var(--sheet-gap));
@@ -1859,7 +1867,6 @@ html[data-nav-dock] .rq-sidebar:not([data-docked]) .rq-side-label {
 }
 [data-mood-sky] .rq-reel-frame {
   isolation: isolate;
-  transition: --read 520ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 [data-mood-sky] .rq-reel-frame > .rq-reel {
   border-radius: var(--sheet-r) var(--sheet-r) 0 0;
@@ -1871,6 +1878,7 @@ html[data-nav-dock] .rq-sidebar:not([data-docked]) .rq-side-label {
   z-index: -1;
   pointer-events: none;
   filter: drop-shadow(0 -4px 22px color-mix(in srgb, var(--light-1) 42%, transparent));
+  transition: --read 520ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 [data-mood-sky] :is(.rq-sheet-paper, .rq-sheet-page) {
   --melt: calc(var(--bottomnav-h) + 0.5rem);
@@ -1885,13 +1893,93 @@ html[data-nav-dock] .rq-sidebar:not([data-docked]) .rq-side-label {
 [data-mood-sky] .rq-sheet-page {
   background: color-mix(in srgb, var(--card) calc(100% - var(--n) * 5%), var(--light-1));
 }
-/* Phones have no room at the sides, so two sheets peek over the top instead. */
-[data-mood-sky] .rq-sheet-page--left {
-  inset: calc(var(--n) * -5px) calc(var(--n) * 13px) 50%;
-}
-[data-mood-sky] .rq-sheet-page--read,
-[data-mood-sky] .rq-sheet-page--read + .rq-sheet-page--left {
+/* Phones have no room for a stack: one sheet, and the next one arriving. */
+[data-mood-sky] .rq-sheet-page {
   display: none;
+}
+@media (max-aspect-ratio: 1/1) {
+  /* The next gist's cover and title wait until it is on its way up; at rest
+     they would stick out from behind the bottom bar. */
+  .rq-reel-item--next header {
+    opacity: 0;
+  }
+  .rq-reel-item header {
+    transition: opacity 220ms ease;
+  }
+  @supports (animation-timeline: view()) {
+    .rq-reel-item--next header {
+      opacity: 1;
+    }
+    /* Named on the slide: the card clips, so it would count as the scroller. */
+    .rq-reel-slide {
+      view-timeline: --gist block;
+    }
+    /* A new page coming: it waits small behind the bar, then grows to full
+       width as it is pulled up over the one being left. `scale` rather than
+       `transform`, which the page being left is using to sink. */
+    @media (prefers-reduced-motion: no-preference) {
+      .rq-reel-slide > .rq-reel-item {
+        transform-origin: 50% 0;
+        animation:
+          rq-reel-sink linear both,
+          rq-reel-rise linear both;
+        animation-timeline: view(block), view(block);
+        animation-range:
+          exit 0% exit 100%,
+          entry var(--bottomnav-h) entry 92%;
+      }
+    }
+    .rq-reel-item header {
+      animation: rq-reel-title linear both;
+      animation-timeline: --gist;
+      animation-range: entry calc(var(--bottomnav-h) + 0.5rem) entry calc(var(--bottomnav-h) + 6rem);
+    }
+  }
+}
+@keyframes rq-reel-rise {
+  from {
+    /* Between the open page and the bottom bar in width, so all three show. */
+    scale: 0.94;
+  }
+  to {
+    scale: 1;
+  }
+}
+/* The edge of the page coming in from the side, with its shadow falling on the
+   one being left. Drawn only while a page is moving. */
+.rq-page-edge {
+  position: absolute;
+  inset-block: -0.5rem;
+  width: 28px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms ease;
+  -webkit-mask-image: linear-gradient(180deg, transparent, #000 12%, #000 80%, transparent);
+  mask-image: linear-gradient(180deg, transparent, #000 12%, #000 80%, transparent);
+}
+[data-turning] > * > .rq-page-edge {
+  opacity: 1;
+}
+.rq-page-edge--next {
+  right: calc(100% + 15px);
+  border-right: 1px solid color-mix(in srgb, var(--fg) 20%, transparent);
+  background: linear-gradient(270deg, rgba(15, 23, 42, 0.13), transparent);
+}
+.rq-page-edge--prev {
+  left: calc(100% + 15px);
+  border-left: 1px solid color-mix(in srgb, var(--fg) 20%, transparent);
+  background: linear-gradient(90deg, rgba(15, 23, 42, 0.13), transparent);
+}
+.dark .rq-page-edge--next {
+  background: linear-gradient(270deg, rgba(0, 0, 0, 0.5), transparent);
+}
+.dark .rq-page-edge--prev {
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.5), transparent);
+}
+@keyframes rq-reel-title {
+  from {
+    opacity: 0;
+  }
 }
 /* A breath of the same light falling across the top of the sheet. */
 [data-mood-sky] .rq-reel-frame::before {

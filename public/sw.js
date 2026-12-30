@@ -1,10 +1,15 @@
-/* The Gist Club service worker — minimal offline support only.
-   IMPORTANT: never cache HTML navigations on success — auth routes redirect
-   (307) and must always hit the network or middleware will look "stuck". */
+/* The Gist Club service worker: an offline page, and site files kept on the
+   device. IMPORTANT: it must only ever store files that are the same for
+   everyone. Pages, and the page data Next fetches when moving between them
+   (`?_rsc=`), depend on who is signed in and which version is live. */
 
-const VERSION = "rq-v2";
+// Changing this clears everything older versions stored.
+const VERSION = "rq-v3";
 const APP_SHELL_CACHE = `rq-shell-${VERSION}`;
 const RUNTIME_CACHE = `rq-runtime-${VERSION}`;
+
+/** Pictures from `public/`. */
+const SITE_FILE = /^\/(brand|showcase|moods)\/.+\.(svg|png|jpg)$|^\/loading\.gif$/;
 
 const APP_SHELL = ["/offline", "/brand/tgc-icon.svg", "/loading.gif"];
 
@@ -50,8 +55,6 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith("/api/")) return;
-  if (url.pathname.startsWith("/_next/data/")) return;
 
   // HTML: network only — do not cache redirects or authenticated pages.
   if (isHtmlRequest(request)) {
@@ -68,19 +71,25 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Static assets: stale-while-revalidate (200 only).
+  // Build files carry a hash in their name, so a stored copy is never out of date.
+  const built = url.pathname.startsWith("/_next/static/");
+  if (!built && !SITE_FILE.test(url.pathname)) return;
+
   event.respondWith(
     caches.match(request).then((cached) => {
-      const network = fetch(request)
-        .then((res) => {
-          if (res && res.status === 200 && res.type === "basic") {
-            const copy = res.clone();
-            caches.open(RUNTIME_CACHE).then((cache) => cache.put(request, copy));
-          }
-          return res;
-        })
-        .catch(() => cached);
-      return cached || network;
+      if (cached && built) return cached;
+      const network = fetch(request).then((res) => {
+        if (res.status === 200 && res.type === "basic") {
+          const copy = res.clone();
+          event.waitUntil(
+            caches.open(RUNTIME_CACHE).then((cache) => cache.put(request, copy))
+          );
+        }
+        return res;
+      });
+      if (!cached) return network;
+      event.waitUntil(network.catch(() => {}));
+      return cached;
     })
   );
 });

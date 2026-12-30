@@ -78,11 +78,13 @@ export function usePageSwipe({
         // In one go, so the new page never shows in the old one's place.
         if (step) flushSync(() => onTurn(page));
         el.style.transform = "";
+        delete el.dataset.turning;
       };
       if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
         done();
         return;
       }
+      el.dataset.turning = "";
       const animation = el.animate(
         [{ transform: `translateX(${from}px)` }, { transform: `translateX(${to}px)` }],
         { duration: step ? 260 : 200, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" }
@@ -133,6 +135,7 @@ export function usePageSwipe({
       const atEnd = dx > 0 ? current === 0 : current >= totalPages - 1;
       d.dx = atEnd ? dx * 0.22 : dx;
       el.style.transform = `translateX(${d.dx}px)`;
+      el.dataset.turning = "";
     };
 
     const end = (e: TouchEvent) => {
@@ -162,7 +165,10 @@ export function usePageSwipe({
       // The gist changed under the finger: don't leave its page half turned.
       if (drag.current?.axis === "page") {
         drag.current = null;
-        if (page) page.style.transform = "";
+        if (page) {
+          page.style.transform = "";
+          delete page.dataset.turning;
+        }
       }
     };
   }, [enabled, hostRef, pageRef, current, totalPages, finish, slideTo]);

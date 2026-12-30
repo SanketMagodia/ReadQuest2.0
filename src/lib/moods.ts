@@ -42,6 +42,10 @@ export type Mood = {
  */
 export const MOOD_CACHE_KEY = "tgc-mood";
 export const MOOD_VARS_CACHE_KEY = "tgc-mood-vars";
+/** What a signed-out reader picked. Kept on their device until they sign in. */
+export const GUEST_MOOD_KEY = "tgc-guest-mood";
+/** Where next-themes keeps light or dark. */
+export const THEME_KEY = "readquest-theme";
 
 /** The CSS custom properties a mood is allowed to override, app-wide. */
 export const MOOD_VAR_KEYS = [
@@ -157,6 +161,15 @@ export const MOODS: Mood[] = [
 export const MOOD_MAP: Record<MoodId, Mood> = Object.fromEntries(
   MOODS.map((m) => [m.id, m])
 ) as Record<MoodId, Mood>;
+
+/** The mood signed-out readers start on. */
+export const DEFAULT_GUEST_MOOD: MoodId = "cafe-corner";
+
+/** A mood brings its own light or dark mode, so it uses that side's palette. */
+export function moodVars(id: MoodId): MoodVars {
+  const mood = MOOD_MAP[id];
+  return mood.theme === "dark" ? mood.dark : mood.light;
+}
 
 export function isMoodId(v: unknown): v is MoodId {
   return typeof v === "string" && (MOOD_IDS as readonly string[]).includes(v);

@@ -72,7 +72,7 @@ const GHOST_BUTTON =
 
 /** Bigger, for the two actions on the card. The margin keeps the header's height. */
 const CARD_BUTTON =
-  "-my-[3px] flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full transition hover:bg-hover active:scale-90";
+  "-my-[3px] flex h-11 w-10 layout-wide:w-11 shrink-0 cursor-pointer items-center justify-center rounded-full transition hover:bg-hover active:scale-90";
 
 /** Where this book sits for the reader; null until we've asked. */
 type Shelf = "none" | "want" | "read";
@@ -84,6 +84,20 @@ function primaryAuthor(authors: string) {
 
 function firstCategory(categories: string) {
   return categories.split(/[,;]/)[0]?.trim() ?? "";
+}
+
+function Rating({ value, className }: { value: number; className?: string }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex shrink-0 items-center gap-0.5 text-[11.5px] font-semibold text-muted",
+        className
+      )}
+    >
+      <Star size={11} aria-hidden className="text-amber-500" />
+      {value.toFixed(1)}
+    </span>
+  );
 }
 
 export function ReelCard({
@@ -291,8 +305,10 @@ export function ReelCard({
   // The stack of pages under the sheet shifts from right to left as you read.
   useEffect(() => {
     if (!active) return;
-    const frame = sectionRef.current?.closest<HTMLElement>(".rq-reel-frame");
-    frame?.style.setProperty("--read", (totalPages > 1 ? current / (totalPages - 1) : 1).toFixed(3));
+    const sheet = sectionRef.current
+      ?.closest(".rq-reel-frame")
+      ?.querySelector<HTMLElement>(".rq-sheet");
+    sheet?.style.setProperty("--read", (totalPages > 1 ? current / (totalPages - 1) : 1).toFixed(3));
   }, [active, current, totalPages]);
 
   const slideTo = usePageSwipe({
@@ -503,9 +519,7 @@ export function ReelCard({
     }
   }
 
-  const meta = [author, category, card.publishedYear ? String(card.publishedYear) : ""]
-    .filter(Boolean)
-    .join(" · ");
+  const meta = [author, category].filter(Boolean).join(" · ");
 
   const shareNote =
     shareState === "busy"
@@ -551,21 +565,21 @@ export function ReelCard({
         className={
           peeking
             ? "relative flex h-full flex-col px-4 pb-1 pt-3 sm:px-8 lg:px-12"
-            : "relative flex h-full flex-col px-4 pb-1 pt-3 sm:px-8 sm:pt-5 lg:px-12"
+            : "relative flex h-full flex-col px-4 pb-1 pt-[1.125rem] sm:px-8 sm:pt-5 lg:px-12"
         }
       >
         <header
           className={
             peeking
               ? "flex shrink-0 items-center gap-2.5 pb-2"
-              : "flex shrink-0 items-center gap-2.5 pb-3.5"
+              : "flex shrink-0 items-center gap-2.5 pb-3.5 layout-compact:gap-3"
           }
         >
           <div
             className={
               peeking
                 ? "h-9 w-[25px] shrink-0 overflow-hidden rounded-[3px] ring-1 ring-border/60"
-                : "h-[38px] w-[26px] shrink-0 overflow-hidden rounded-[3px] ring-1 ring-border/60"
+                : "h-[38px] w-[26px] shrink-0 overflow-hidden rounded-[3px] ring-1 ring-border/60 layout-compact:h-12 layout-compact:w-[33px] layout-compact:rounded-[4px]"
             }
           >
             {cover ? (
@@ -591,24 +605,40 @@ export function ReelCard({
             <h2 className="flex min-w-0 items-center gap-1.5 text-[14px] font-semibold leading-tight tracking-tight">
               <Link
                 href={`/book/${card.slug}`}
-                className="min-w-0 truncate hover:underline underline-offset-4"
+                className={cn(
+                  "min-w-0 underline-offset-4 hover:underline",
+                  // Phones: a second line rather than half a title.
+                  peeking ? "truncate" : "line-clamp-2 text-pretty layout-wide:line-clamp-1"
+                )}
               >
                 {card.title}
               </Link>
               {!peeking && card.averageRating ? (
-                <span className="inline-flex shrink-0 items-center gap-0.5 text-[11.5px] font-semibold text-muted">
-                  <Star size={11} aria-hidden className="text-amber-500" />
-                  {card.averageRating.toFixed(1)}
-                </span>
+                <Rating value={card.averageRating} className="layout-compact:hidden" />
               ) : null}
             </h2>
             {peeking ? null : (
-              <p className="truncate text-[11.5px] leading-tight text-muted">{meta}</p>
+              <p className="truncate text-[11.5px] leading-tight text-muted layout-compact:mt-1">
+                {card.averageRating ? (
+                  <>
+                    <Rating value={card.averageRating} className="align-bottom layout-wide:hidden" />
+                    <span className="layout-wide:hidden"> · </span>
+                  </>
+                ) : null}
+                {meta}
+                {/* No room for it on a phone, where it was cut to "2…". */}
+                {card.publishedYear ? (
+                  <span className="layout-compact:hidden">
+                    {meta ? " · " : ""}
+                    {card.publishedYear}
+                  </span>
+                ) : null}
+              </p>
             )}
           </div>
 
           {!peeking ? (
-            <div data-no-shot className="relative -mr-2 flex shrink-0 self-start">
+            <div data-no-shot className="relative -mr-2.5 flex shrink-0 layout-wide:-mr-2 layout-wide:self-start">
               <button
                 type="button"
                 onClick={(e) => {
@@ -734,10 +764,15 @@ export function ReelCard({
                       key={side}
                       data-no-shot
                       aria-hidden
-                      className="rq-reel-prose pointer-events-none absolute inset-0 select-none overflow-hidden"
+                      className="pointer-events-none absolute inset-0 select-none"
                       style={{ left: `calc(${side} * (100% + ${PAGE_GAP}px))`, width: "100%" }}
                     >
-                      {blocksThere.map((b, j) => renderBlock(b, `n-${current + side}-${j}`))}
+                      <span
+                        className={`rq-page-edge ${side > 0 ? "rq-page-edge--next" : "rq-page-edge--prev"}`}
+                      />
+                      <div className="rq-reel-prose h-full overflow-hidden">
+                        {blocksThere.map((b, j) => renderBlock(b, `n-${current + side}-${j}`))}
+                      </div>
                     </div>
                   ) : null;
                 })

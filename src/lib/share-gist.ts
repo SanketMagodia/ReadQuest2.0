@@ -133,6 +133,9 @@ async function snapshotFirstPage(
   clone.style.animation = "none";
   clone.style.borderRadius = "0";
   clone.style.boxShadow = "none";
+  // On phones it fades in with the swipe, which the copy has no part in.
+  const header = clone.querySelector("header");
+  if (header) header.style.animation = "none";
   // Set on the app shell, which the clone is about to leave. Without it the
   // lines wrap differently from the page they were measured for.
   const measure = getComputedStyle(section).getPropertyValue("--gist-measure");

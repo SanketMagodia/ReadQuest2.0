@@ -45,6 +45,7 @@ export function SidebarAccount({
     <div className="relative flex items-center gap-0.5 px-2 pb-1">
       <Link
         href={`/profile/${username}`}
+        prefetch
         aria-label={MY_SPACE}
         aria-current={active ? "page" : undefined}
         className={cn(

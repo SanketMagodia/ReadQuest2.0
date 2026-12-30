@@ -26,7 +26,6 @@ import { cn } from "@/lib/utils";
 import { MY_SPACE } from "@/lib/brand";
 import { MOOD_MAP, isMoodId } from "@/lib/moods";
 import { isNavDocked, setNavDocked, subscribeNavDock } from "@/lib/nav-dock";
-import { ThemeToggle } from "./theme-toggle";
 import { TheGistClubLogo } from "@/components/brand/TheGistClubLogo";
 import { RightRail } from "./RightRail";
 import { NotificationsBell } from "./NotificationsBell";
@@ -39,7 +38,7 @@ import { SidebarAccount } from "@/components/layout/SidebarAccount";
 import { SignOutButton } from "@/components/layout/SignOutButton";
 import { MoodSky, moodLightVars } from "@/components/mood/MoodSky";
 import { useMood } from "@/components/mood/MoodProvider";
-import { SidebarMood } from "@/components/mood/SidebarMood";
+import { MoodMenu } from "@/components/mood/MoodMenu";
 
 import type { LucideIcon } from "lucide-react";
 
@@ -65,7 +64,7 @@ function navActive(pathname: string, href: string): boolean {
 }
 
 const TAB_CLASS =
-  "rq-glass-item flex min-w-0 flex-1 basis-0 flex-col items-center justify-center rounded-[26px] py-1 text-[10px] font-semibold";
+  "rq-glass-item flex min-w-0 flex-1 basis-0 flex-col items-center justify-center rounded-full py-[3px] text-[10px] font-semibold leading-3";
 
 /** Feeds the pointer position to the hover sheen in `.rq-glass-item`. */
 function trackSheen(e: PointerEvent<HTMLElement>) {
@@ -125,7 +124,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const guest = status === "unauthenticated";
   const username = session?.user?.username;
   const avatar = session?.user?.image ?? "";
-  // Signed-in readers follow their mood theme; guests keep the light/dark toggle.
   const loggedIn = Boolean(session?.user?.id);
   const { activeMood, ownMood } = useMood();
   const docked = useSyncExternalStore(subscribeNavDock, isNavDocked, () => false);
@@ -142,6 +140,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const skyMood = ["/", "/about", "/guidelines", "/privacy"].includes(pathname)
     ? activeMood
     : "";
+  // Fetched whole ahead of time, so Friends opens without a loading screen.
+  // Gists is left out: each fetch of it builds a fresh set.
+  const ready = (href: string) => (loggedIn && href === "/friends" ? true : undefined);
   const activeIndex = navMain.findIndex((n) => navActive(pathname, n.href));
   // The reader's own pages only: someone else's profile isn't their space.
   const inMySpace =
@@ -191,7 +192,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="mb-4 flex h-8 shrink-0 items-center justify-between gap-1 pl-4 pr-2">
               <TheGistClubLogo height={36} priority />
               <div className="rq-side-swap flex items-center gap-1">
-                {loggedIn ? null : <ThemeToggle className="h-8 w-8" />}
                 <button
                   type="button"
                   autoFocus={toggled}
@@ -224,6 +224,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <SideItem key={item.href} label={item.label} docked={docked}>
                     <Link
                       href={item.href}
+                      prefetch={ready(item.href)}
                       aria-current={active ? "page" : undefined}
                       onPointerMove={trackSheen}
                       className="rq-glass-item rq-dock-scale flex h-[var(--side-row)] items-center gap-4 rounded-full px-4 text-[16px] font-semibold"
@@ -241,11 +242,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               })}
             </div>
 
-            {username ? (
+            {username || guest ? (
               <div className="mt-2 flex flex-col gap-1 border-t border-border/70 pt-4">
-                <SideItem label="Notifications" docked={docked}>
-                  <NotificationsBell variant="sidebar" />
-                </SideItem>
+                {username ? (
+                  <SideItem label="Notifications" docked={docked}>
+                    <NotificationsBell variant="sidebar" />
+                  </SideItem>
+                ) : null}
                 <SideItem
                   label={
                     isMoodId(ownMood)
@@ -254,7 +257,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   }
                   docked={docked}
                 >
-                  <SidebarMood docked={docked} />
+                  <MoodMenu docked={docked} />
                 </SideItem>
                 {session?.user?.role === "admin" ? (
                   <SideItem label="Admin" docked={docked}>
@@ -280,13 +283,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           <div className="mt-auto shrink-0 space-y-2">
             {!username && !docked ? <JoinReadquestSidebarCard /> : null}
-            {guest && docked ? (
-              <div className="px-2">
-                <SideItem label="Light or dark" docked>
-                  <ThemeToggle variant="dock" />
-                </SideItem>
-              </div>
-            ) : null}
             {username ? (
               <SideItem label={MY_SPACE} docked={docked}>
                 <SidebarAccount docked={docked} active={inMySpace} />
@@ -350,7 +346,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <TheGistClubLogo height={30} />
           </div>
           <div className="flex items-center gap-1.5">
-            {loggedIn ? null : <ThemeToggle />}
+            {/* Signed in, it lives in My space. */}
+            {guest ? <MoodMenu variant="bar" /> : null}
             <NotificationsBell variant="topbar" />
           </div>
         </div>
@@ -365,7 +362,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <nav
         aria-label="Bottom"
         className={cn(
-          "rq-glass-bar fixed inset-x-3 bottom-[calc(0.5rem+env(safe-area-inset-bottom,0px))] z-40 mx-auto max-w-lg rounded-[30px] p-1 layout-wide:hidden",
+          "rq-glass-bar fixed inset-x-7 bottom-[calc(0.5rem+env(safe-area-inset-bottom,0px))] z-40 mx-auto max-w-[22rem] rounded-full p-[3px] layout-wide:hidden",
           // The next gist waits behind it there, so the glass is clearer.
           isGistPage(pathname) && "rq-glass-bar--clear"
         )}
@@ -379,11 +376,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Link
                 key={item.href}
                 href={item.href}
+                prefetch={ready(item.href)}
                 aria-current={active ? "page" : undefined}
                 onPointerMove={trackSheen}
                 className={TAB_CLASS}
               >
-                <span className="rq-glass-icon flex h-7 w-7 items-center justify-center">
+                <span className="rq-glass-icon flex h-6 w-6 items-center justify-center">
                   <Icon size={20} aria-hidden strokeWidth={active ? 2.4 : 1.9} />
                 </span>
                 <span>{item.label}</span>
@@ -392,19 +390,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           })}
           <Link
             href={username ? `/profile/${username}` : "/login"}
+            prefetch={username ? true : undefined}
             aria-current={inMySpace ? "page" : undefined}
             onPointerMove={trackSheen}
             className={TAB_CLASS}
           >
-            <span className="rq-glass-icon flex h-7 w-7 items-center justify-center">
+            <span className="rq-glass-icon flex h-6 w-6 items-center justify-center">
               {avatar ? (
                 <Image
                   src={avatar}
                   alt=""
-                  width={26}
-                  height={26}
+                  width={22}
+                  height={22}
                   className={cn(
-                    "h-[26px] w-[26px] rounded-full object-cover",
+                    "h-[22px] w-[22px] rounded-full object-cover",
                     inMySpace && "ring-2 ring-[var(--brand-1)]"
                   )}
                 />

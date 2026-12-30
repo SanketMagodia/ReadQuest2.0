@@ -7,28 +7,34 @@ import { cn } from "@/lib/utils";
 import { MOODS, MOOD_MAP, type MoodId } from "@/lib/moods";
 
 /**
- * Opens the eight reading moods. A compact chip on your own profile, and a
- * captioned row in the desktop sidebar — same menu, so the picker never drifts.
+ * Opens the eight reading moods. A compact chip on your own profile, a
+ * captioned row in the desktop sidebar and a small button in a top bar, all
+ * with the same menu, so the picker never drifts.
  */
 export function MoodSwitcher({
   value,
   onChange,
   variant = "chip",
   docked = false,
+  guest = false,
 }: {
   value: "" | MoodId;
   onChange: (mood: "" | MoodId) => void;
-  variant?: "chip" | "row";
+  variant?: "chip" | "row" | "bar";
   /**
    * The row in a collapsed sidebar. It shows the general mood icon, since one
    * mood's own icon says little without its name, and the menu opens beside it.
    */
   docked?: boolean;
+  /** Signed out: there is always a mood, and nobody else sees it. */
+  guest?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement | null>(null);
   /** Where the open sidebar's menu hangs. Fixed, as the list there scrolls. */
   const [at, setAt] = useState({ left: 0, top: 0 });
+  /** A top bar's menu, moved right on phones when its button isn't last. */
+  const [nudge, setNudge] = useState(0);
 
   useEffect(() => {
     if (!open) return;
@@ -47,6 +53,7 @@ export function MoodSwitcher({
   }, [open]);
 
   const row = variant === "row";
+  const bar = variant === "bar";
   const current = value ? MOOD_MAP[value] : null;
   const swatch = current ? current.swatch : (["#94a3b8", "#475569"] as const);
   const wash = `linear-gradient(135deg, ${swatch[0]} 0%, ${swatch[1]} 100%)`;
@@ -87,6 +94,26 @@ export function MoodSwitcher({
             </span>
           </span>
           <ChevronsUpDown size={14} aria-hidden className="rq-side-label -ml-3 shrink-0 text-muted max-lg:hidden" />
+        </button>
+      ) : bar ? (
+        <button
+          type="button"
+          onClick={(e) => {
+            const gap = window.innerWidth - e.currentTarget.getBoundingClientRect().right;
+            setNudge(window.innerWidth < 640 ? Math.max(0, gap - 12) : 0);
+            setOpen((v) => !v);
+          }}
+          aria-expanded={open}
+          aria-haspopup="menu"
+          aria-label={current ? `Reading mood: ${current.label}` : "Reading mood"}
+          title={hint}
+          className={cn(
+            "flex h-10 items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold text-foreground/80 outline-none transition hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-[var(--ring)]",
+            open && "bg-hover text-foreground"
+          )}
+        >
+          <Palette size={18} strokeWidth={1.9} aria-hidden />
+          Mood
         </button>
       ) : (
         <button
@@ -132,19 +159,23 @@ export function MoodSwitcher({
               ? "absolute left-[calc(100%+24px)] top-[-1rem]"
               : row
                 ? "fixed max-h-[calc(100dvh-var(--menu-top)-0.75rem)] overflow-y-auto"
-                : "absolute left-0 mt-2 layout-compact:-left-3"
+                : bar
+                  ? "absolute right-0 top-full mt-2 max-h-[calc(100dvh-5rem)] overflow-y-auto"
+                  : "absolute left-0 mt-2 layout-compact:-left-3"
           )}
           style={
             row && !docked
               ? ({ ...at, "--menu-top": `${at.top}px` } as CSSProperties)
-              : undefined
+              : bar
+                ? { right: -nudge }
+                : undefined
           }
         >
           <div className="mb-2 flex items-center justify-between">
             <p className="text-[11px] font-bold uppercase tracking-wide text-muted">
               Reading mood
             </p>
-            {value ? (
+            {value && !guest ? (
               <button
                 type="button"
                 onClick={() => {
@@ -158,7 +189,9 @@ export function MoodSwitcher({
             ) : null}
           </div>
           <p className="mb-2 text-[11px] text-muted">
-            Themes your whole space — visitors briefly feel it too.
+            {guest
+              ? "Changes the light and colours around your reading."
+              : "Themes your whole space — visitors briefly feel it too."}
           </p>
           <div className="grid grid-cols-[repeat(2,minmax(0,max-content))] gap-2">
             {MOODS.map((m) => {
